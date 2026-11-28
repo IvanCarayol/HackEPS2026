@@ -167,5 +167,126 @@ class ReminderRulesTest(unittest.TestCase):
             self.assertTrue(exit_reply["delete_conversation"])
 
 
+class MandatoryMatrixTest(unittest.TestCase):
+    def setUp(self):
+        self.farm = {"Granja": "0003", "Nombre": "Can Rovira", "Vigente": True}
+        self.silos = [
+            {"Granja": "0003", "Silo": 1, "Capacidad": 27000},
+            {"Granja": "0003", "Silo": 2, "Capacidad": 27000},
+            {"Granja": "9999", "Silo": 3, "Capacidad": 27000},
+        ]
+        self.feeds = [
+            {"Pienso": "CM-20", "Descripcion": "Reposición madres", "Etapa": None},
+            {"Pienso": "CM-21", "Descripcion": "Lactación madres", "Etapa": None},
+            {"Pienso": "CE-31", "Descripcion": "Crecimiento", "Etapa": 1},
+        ]
+        self.api = {
+            "get_farms": Mock(return_value={"farms": [self.farm]}),
+            "get_farm": Mock(return_value={"farm": self.farm}),
+            "get_farm_lots": Mock(return_value={"lots": [
+                {"Granja": "0003", "Lote": "04", "Estado": True},
+                {"Granja": "0003", "Lote": "05", "Estado": False},
+                {"Granja": "9999", "Lote": "06", "Estado": True},
+            ]}),
+            "get_farm_silos": Mock(return_value={"silos": self.silos}),
+            "get_piensos": Mock(return_value={"piensos": self.feeds}),
+            "get_farm_program": Mock(return_value={"program": {"program_type": "MADRES", "rows": [
+                {"Pienso": "CM-20", "Silo": 1}, {"Pienso": "CM-20", "Silo": 2}, {"Pienso": "CM-21", "Silo": 2},
+            ]}}),
+            "create_pedido": Mock(return_value={"pedido": {"pedido_id": 18}}),
+        }
+
+    @staticmethod
+    def order(*lines, farm="Can Rovira", lot=""):
+        return {
+            "Granja": farm, "LoteGranja": lot, "FechaPedido": "20261201",
+            "Lineas": [
+                {"Pienso": feed, "LineasPienso": [{"Silo": silo, "Kilos": amount}]}
+                for feed, silo, amount in lines
+            ],
+        }
+
+    def preview(self, order):
+        return run_agent(PedidoPiensoAgent, self.api, "Quiero un pedido", {"Pedido": [order]})
+
+    def test_rejects_unknown_farm_foreign_silo_inactive_lot_and_incompatible_feed(self):
+        cases = [
+            (self.order(("CM-20", 1, 5000), farm="Granja inexistente"), "No encuentro granja"),
+            (self.order(("CM-20", 3, 5000)), "No encuentro silo"),
+            (self.order(("CM-20", 1, 5000), lot="05"), "No encuentro lote"),
+            (self.order(("CM-20", 1, 5000), lot="06"), "No encuentro lote"),
+            (self.order(("CM-21", 1, 5000)), "no está permitido"),
+            (self.order(("CE-31", 1, 5000)), "no está permitido"),
+            (self.order(("CM-20", 1, 10000), ("CM-21", 2, 18000)), "27.000"),
+            (self.order(("CM-20", 1, 5000), ("CM-21", 2, 0)), "positiva"),
+        ]
+        for order, expected in cases:
+            with self.subTest(expected=expected, order=order):
+                result = self.preview(order)
+                self.assertIn(expected, result["reply"])
+                self.assertEqual(result["agent_state"]["ModelParms"]["Estado"], "PP_CAPTURE")
+        self.api["create_pedido"].assert_not_called()
+
+    def test_accepts_exact_limits_and_multiple_feeds_without_creating_early(self):
+        for order in (
+            self.order(("CM-20", 1, 5000)),
+            self.order(("CM-20", 1, 17000), ("CM-20", 2, 4000), ("CM-21", 2, 6000)),
+        ):
+            with self.subTest(order=order):
+                result = self.preview(order)
+                self.assertEqual(result["agent_state"]["ModelParms"]["Estado"], "PP_CONFIRM")
+        self.api["create_pedido"].assert_not_called()
+
+    def test_revalidates_capacity_and_lot_on_confirmation(self):
+        order = self.order(("CM-20", 1, 6000))
+        preview = self.preview(order)
+        self.silos[0]["Capacidad"] = 5000
+        result = run_agent(PedidoPiensoAgent, self.api, "Sí", previous=preview["agent_state"])
+        self.assertIn("admite 5000", result["reply"])
+        self.silos[0]["Capacidad"] = 27000
+        self.api["get_farm_lots"].return_value["lots"][0]["Estado"] = False
+        result = run_agent(PedidoPiensoAgent, self.api, "Sí", previous=preview["agent_state"])
+        self.assertIn("no tiene un lote activo", result["reply"])
+        self.api["create_pedido"].assert_not_called()
+
+    def test_stage_info_leaves_draft_intact(self):
+        preview = self.preview(self.order(("CM-20", 1, 6000)))
+        self.api["get_farm_program"].return_value = {"program": {"program_type": "ENGORDE", "rows": [
+            {"Etapa": 1, "Pienso": "CE-31", "Real": 1000, "Prevista": 5000},
+            {"Etapa": 2, "Pienso": "CE-32", "Real": 0, "Prevista": 8000},
+        ]}}
+        result = run_agent(PedidoPiensoAgent, self.api, "¿Qué etapa tiene Can Rovira?", {
+            "Estado": "PP_INFO_PROGRAM", "Pedido": [{"Granja": "Can Rovira"}],
+        }, preview["agent_state"])
+        self.assertIn("etapa 1, pienso CE-31", result["reply"])
+        self.assertIn("4000 kg", result["reply"])
+        self.assertEqual(
+            result["agent_state"]["ModelParms"]["Pedido"], preview["agent_state"]["ModelParms"]["Pedido"],
+        )
+        self.api["create_pedido"].assert_not_called()
+
+    def test_reminder_edits_timeout_and_tones(self):
+        api = {"create_reminder": Mock(return_value={"reminder": {"reminder_id": 28}})}
+        module = import_module("Recordatorios.ReminderAgent")
+        with patch.object(module, "madrid_now", return_value=ORDER_NOW):
+            for requested, resolved in [("tono1", "tono1"), ("tono2", "tono2"), ("tono3", "tono3"), ("", "tono1")]:
+                draft = run_agent(ReminderAgent, api, "Mañana a las nueve", {
+                    "Estado": "REM_CAPTURE", "Reminder": {"Texto": "Vaciar cuadra", "Tono": requested},
+                })
+                self.assertIn(resolved, draft["reply"])
+                corrected = run_agent(ReminderAgent, api, "Mejor a las diez y media", {
+                    "Estado": "REM_CAPTURE", "Reminder": {},
+                }, draft["agent_state"])
+                self.assertIn("10:30", corrected["reply"])
+                self.assertIn("Vaciar cuadra", corrected["reply"])
+                self.assertIn("¿Confirmas?", corrected["reply"])
+            api["create_reminder"].assert_not_called()
+        after_time = datetime(2026, 11, 28, 11, 0, tzinfo=MADRID)
+        with patch.object(module, "madrid_now", return_value=after_time):
+            expired = run_agent(ReminderAgent, api, "Sí", previous=corrected["agent_state"])
+            self.assertIn("futuro", expired["reply"])
+        api["create_reminder"].assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
