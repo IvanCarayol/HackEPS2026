@@ -1215,11 +1215,12 @@ void loadWiFiCredentials() {
   preferences.begin(WIFI_PREF_NAMESPACE, false);
   const String savedFirmwareSignature = preferences.getString(WIFI_PREF_FIRMWARE_KEY, "");
   if (firmwareSignature.length() > 0 && firmwareSignature != savedFirmwareSignature) {
-    // A newly uploaded sketch must use the Wi-Fi values compiled into it.
-    preferences.putString(WIFI_PREF_SSID_KEY, DEFAULT_WIFI_SSID);
-    preferences.putString(WIFI_PREF_PASS_KEY, DEFAULT_WIFI_PASS);
+    if (DEFAULT_WIFI_SSID[0] != '\0') {
+      preferences.putString(WIFI_PREF_SSID_KEY, DEFAULT_WIFI_SSID);
+      preferences.putString(WIFI_PREF_PASS_KEY, DEFAULT_WIFI_PASS);
+      USBSerial.println("Firmware nuevo: WiFi actualizada desde el sketch");
+    }
     preferences.putString(WIFI_PREF_FIRMWARE_KEY, firmwareSignature);
-    USBSerial.println("Firmware nuevo: WiFi actualizada desde el sketch");
   }
 
   configuredWifiSsid = preferences.getString(WIFI_PREF_SSID_KEY, "");

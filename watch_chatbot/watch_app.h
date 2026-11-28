@@ -364,7 +364,7 @@ void drawWatchMemoryButton();
 bool tryOpenWatchMemory(int x, int y);
 void closeWatchMemory();
 void serviceWatchMemory();
-void syncWatchMemoryAfterReply();
+void consumeWatchMemoryReply(String& reply);
 void loadWiFiCredentials();
 void saveWiFiCredentials(const String& ssid, const String& password);
 void scanWiFiNetworks();

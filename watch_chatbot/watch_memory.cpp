@@ -2,17 +2,10 @@
 #include <utility>
 #include "watch_app.h"
 
-#if __has_include("watch_memory_config.h")
-#include "watch_memory_config.h"
-#else
-static const char* const WATCH_MEMORY_URL = "";
-static const char* const WATCH_MEMORY_TOKEN = "";
-static const char* const WATCH_MEMORY_CA = "";
-#endif
-
 namespace {
 constexpr size_t SnapshotLimit = 10000;
-constexpr uint32_t RefreshIntervalMs = 15000;
+constexpr int MaxEntries = 10;
+constexpr char ReplyMarker[] = "\n[[MEM1:";
 constexpr int ButtonWidth = 96;
 
 DynamicJsonDocument memory(0);
@@ -22,12 +15,7 @@ bool touched = true;
 bool reminders = true;
 bool confirming = false;
 int selected = 0;
-uint32_t lastSync = 0;
 String status;
-
-bool enabled() {
-  return *WATCH_MEMORY_URL && *WATCH_MEMORY_TOKEN && *WATCH_MEMORY_CA;
-}
 
 const char* section() {
   return reminders ? "reminders" : "orders";
@@ -63,55 +51,30 @@ void loadSnapshot() {
   store.end();
 }
 
-bool requestMemory(const char* path, const String& body, String& response) {
-  if (WiFi.status() != WL_CONNECTED) return false;
-  String url = String(WATCH_MEMORY_URL) + path;
-  if (!url.startsWith("https://")) return false;
-  WiFiClientSecure client;
-  client.setCACert(WATCH_MEMORY_CA);
-  HTTPClient http;
-  if (!http.begin(client, url)) return false;
-  http.setConnectTimeout(2500);
-  http.setTimeout(3500);
-  http.addHeader("Authorization", String("Bearer ") + WATCH_MEMORY_TOKEN);
-  http.addHeader("X-Device-Id", DEVICE_ID);
-  http.addHeader("ngrok-skip-browser-warning", "1");
-  int code;
-  if (body.length()) {
-    http.addHeader("Content-Type", "application/json");
-    code = http.POST(body);
-  } else {
-    code = http.GET();
+void remember(JsonObjectConst event, bool isReminder) {
+  loadSnapshot();
+  const char* key = isReminder ? "reminders" : "orders";
+  const char* otherKey = isReminder ? "orders" : "reminders";
+  const String id = event["id"].as<String>();
+  DynamicJsonDocument updated(SnapshotLimit + 4096);
+  auto rows = updated.createNestedArray(key);
+  for (JsonObjectConst row : memory[key].as<JsonArrayConst>()) {
+    if (row["id"].as<String>() != id) {
+      rows.add(row);
+    }
   }
-  const bool ok = code == 200 && http.getSize() >= 0 &&
-                  static_cast<size_t>(http.getSize()) <= SnapshotLimit;
-  if (ok) response = http.getString();
-  USBSerial.printf("Memoria HTTP %s -> %d\n", path, code);
-  http.end();
-  return ok;
-}
-
-bool syncSnapshot() {
-  lastSync = millis();
-  String response;
-  DynamicJsonDocument incoming(SnapshotLimit + 4096);
-  if (!requestMemory("/watch-memory", "", response) ||
-      deserializeJson(incoming, response) ||
-      !incoming["orders"].is<JsonArray>() || !incoming["reminders"].is<JsonArray>()) {
-    status = "Sin sincronizar";
-    return false;
+  while (rows.size() >= MaxEntries) {
+    rows.remove(0);
   }
+  rows.add(event);
+  updated[otherKey].set(memory[otherKey].as<JsonArrayConst>());
+  if (updated.overflowed()) {
+    status = "Memoria llena";
+    return;
+  }
+  memory = std::move(updated);
   status = "";
-  // Avoid writing flash when the server returned the same snapshot.
-  String cached;
-  String updated;
-  serializeJson(memory, cached);
-  serializeJson(incoming, updated);
-  if (cached != updated) {
-    memory = std::move(incoming);
-    saveSnapshot();
-  }
-  return true;
+  saveSnapshot();
 }
 
 void writeLabel(int x, int y, const String& value, uint16_t color, int maxChars) {
@@ -156,7 +119,7 @@ void draw() {
       for (int i = 0; i < 3 && i * chars < static_cast<int>(text.length()); ++i) {
         writeLabel(18, 160 + 22 * i, text.substring(i * chars), RGB565_WHITE, chars);
       }
-      button(10, height - 92, width - 20, confirming ? "Confirmar borrar" : "Borrar aviso", uiColorAccentPink());
+      button(10, height - 92, width - 20, confirming ? "Confirmar ocultar" : "Ocultar del reloj", uiColorAccentPink());
     } else {
       writeLabel(18, 108, "Pedido " + String(row["id"] | ""), uiColorAccentBlue(), chars);
       writeLabel(18, 134, "Granja " + String(row["farm"] | "") + " / " + String(row["lot"] | ""), RGB565_WHITE, chars);
@@ -173,7 +136,7 @@ void draw() {
   writeLabel(10, height - 18, status, uiColorMutedText(), chars);
 }
 
-void deleteSelected() {
+void hideSelectedReminder() {
   JsonArray rows = memory["reminders"].as<JsonArray>();
   if (selected >= static_cast<int>(rows.size())) return;
   if (!confirming) {
@@ -181,17 +144,8 @@ void deleteSelected() {
     return;
   }
   confirming = false;
-  DynamicJsonDocument payload(256);
-  payload["id"] = rows[selected]["id"].as<String>();
-  String body;
-  String response;
-  serializeJson(payload, body);
-  if (!requestMemory("/watch-memory/reminders/cancel", body, response)) {
-    status = "No se pudo borrar";
-    return;
-  }
   rows.remove(selected);
-  status = "Aviso borrado";
+  status = "Oculto en el reloj";
   saveSnapshot();
 }
 }  // namespace
@@ -200,27 +154,45 @@ bool watchMemoryOpen() {
   return opened;
 }
 
-void syncWatchMemoryAfterReply() {
-  if (!enabled() || reminderOverlay.visible || WiFi.status() != WL_CONNECTED) return;
-  loadSnapshot();
-  syncSnapshot();
+void consumeWatchMemoryReply(String& reply) {
+  const int marker = reply.indexOf(ReplyMarker);
+  if (marker < 0) return;
+
+  const String packet = reply.substring(marker + sizeof(ReplyMarker) - 1);
+  reply.remove(marker);
+  if (!packet.endsWith("]]") || packet.length() > 401) return;
+
+  DynamicJsonDocument document(1536);
+  if (deserializeJson(document, packet.c_str(), packet.length() - 2)) return;
+  JsonObjectConst event = document.as<JsonObjectConst>();
+  const String id = event["id"] | "";
+  const String kind = event["kind"] | "";
+  if (id.length() == 0 || id.length() > 64) return;
+  if (kind == "reminder" && reply == "Recordatorio creado." &&
+      event["scheduled_at"].is<const char*>()) {
+    remember(event, true);
+  } else if (kind == "order" && reply == "Pedido " + id + " creado." &&
+             event["date"].is<const char*>() &&
+             event["farm"].is<const char*>() && event["kilos"].is<float>()) {
+    remember(event, false);
+  }
 }
 
 void drawWatchMemoryButton() {
-  if (enabled() && appState == STATE_IDLE && !reminderOverlay.visible) {
+  if (appState == STATE_IDLE && !reminderOverlay.visible) {
     button(gfx->width() - ButtonWidth - 4, 8, ButtonWidth, "Memoria", uiColorAccentBlue());
   }
 }
 
 bool tryOpenWatchMemory(int x, int y) {
-  if (!enabled() || appState != STATE_IDLE ||
-      x < gfx->width() - ButtonWidth - 4 || y < 8 || y > 40) return false;
+  if (appState != STATE_IDLE || x < gfx->width() - ButtonWidth - 4 || y < 8 || y > 40)
+    return false;
   opened = true;
   touched = true;
   confirming = false;
   loadSnapshot();
-  draw();
-  syncSnapshot();
+  const int count = memory[section()].as<JsonArrayConst>().size();
+  selected = count > 0 ? count - 1 : 0;
   draw();
   return true;
 }
@@ -248,21 +220,17 @@ void serviceWatchMemory() {
       }
       if (point.y >= 54 && point.y < 90) {
         reminders = point.x < width / 2;
-        selected = 0;
+        const int tabCount = memory[section()].as<JsonArrayConst>().size();
+        selected = tabCount > 0 ? tabCount - 1 : 0;
         confirming = false;
       } else if (count && point.y >= height - 54 && point.y < height - 22) {
         if (point.x < 60 && selected > 0) --selected;
         if (point.x > width - 60 && selected + 1 < count) ++selected;
         confirming = false;
       } else if (reminders && count && point.y >= height - 92 && point.y < height - 60) {
-        deleteSelected();
+        hideSelectedReminder();
       }
       draw();
     }
-  }
-
-  if (!confirming && millis() - lastSync >= RefreshIntervalMs) {
-    syncSnapshot();
-    draw();
   }
 }

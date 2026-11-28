@@ -1005,6 +1005,9 @@ UploadResult uploadRecordedAudio() {
   if (contentType.startsWith("audio/")) {
     const String decodedReply = (replyEncoding == "url") ? urlDecode(encodedReply) : encodedReply;
     const String decodedUserText = (userTextEncoding == "url") ? urlDecode(encodedUserText) : encodedUserText;
+    if (httpCode >= 200 && httpCode < 300) {
+      result.reply = decodedReply;
+    }
     size_t savedAudioBytes = 0;
 
     if (!saveHttpResponseBodyToFile(http, RESPONSE_AUDIO_FILE_PATH, &savedAudioBytes)) {
@@ -1023,7 +1026,6 @@ UploadResult uploadRecordedAudio() {
     result.success = true;
     result.message = "Audio enviado";
     result.userText = decodedUserText;
-    result.reply = decodedReply;
     result.audioPath = RESPONSE_AUDIO_FILE_PATH;
     result.hasAudio = true;
     http.end();
@@ -1147,6 +1149,7 @@ void processCompletedUpload() {
 
   uploadTaskResultReady = false;
   UploadResult result = uploadTaskResult;
+  consumeWatchMemoryReply(result.reply);
 
   if (!result.success) {
     setStatusMessage(result.message, RGB565_RED);
@@ -1189,7 +1192,6 @@ void processCompletedUpload() {
   appState = STATE_IDLE;
   shutdownAudioForIdle();
   showIdlePrompt();
-  syncWatchMemoryAfterReply();
 }
 
 void stopRecordingAndUpload() {

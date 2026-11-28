@@ -16,7 +16,9 @@ Arduino_GFX *gfx = new Arduino_CO5300(
 );
 Arduino_CO5300 *amoled = static_cast<Arduino_CO5300 *>(gfx);
 
-#if __has_include("watch_memory_config.h")
+#if __has_include("watch_device_config.h")
+#include "watch_device_config.h"
+#elif __has_include("watch_memory_config.h")
 #include "watch_memory_config.h"
 #endif
 

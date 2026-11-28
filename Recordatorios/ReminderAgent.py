@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from agent_input import as_dict, explicit_confirmation, is_exit, madrid_now, scalar, valid_madrid_instant
+from watch_reply import with_memory_event
 
 
 class ReminderAgent:
@@ -27,6 +28,7 @@ class ReminderAgent:
         self.prevState = self.load_previous_state()
         self.chatGPTResponse = self.prevState
         self.delete_conversation_requested = False
+        self.memory_event = None
 
     def end_conversation(self):
         """Solicita a Brain que elimine el contexto al terminar esta respuesta."""
@@ -132,6 +134,12 @@ class ReminderAgent:
             self.set_message("No he podido comprobar si se creó. Revisa el reloj antes de volver a pedirlo.")
             return
         parms["Reminder"]["ReminderId"] = reminder_id
+        reminder = parms["Reminder"]
+        self.memory_event = {
+            "kind": "reminder", "id": str(reminder_id),
+            "text": reminder["Texto"], "tone": reminder["Tono"],
+            "scheduled_at": f"{reminder['Fecha']} {reminder['Hora']}",
+        }
         parms["Validado"] = "No"
         self.set_message("Recordatorio creado.")
         self.end_conversation()
@@ -184,7 +192,7 @@ class ReminderAgent:
         reply = (self.chatGPTResponse.get("Message_text") or "").strip()
         voice_reply = (self.chatGPTResponse.get("Message_voice") or reply).strip() or reply
         return {
-            "reply": reply,
+            "reply": with_memory_event(reply, self.memory_event),
             "voice_reply": voice_reply,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,
