@@ -1,10 +1,13 @@
+import re
 from datetime import datetime
 
 from agent_input import (
-    MADRID, as_dict, explicit_confirmation, is_exit, madrid_now, negative_confirmation, scalar, valid_madrid_instant,
+    MADRID, as_dict, explicit_confirmation, is_exit, madrid_now, negative_confirmation, normalize, requested_agent,
+    scalar, valid_madrid_instant,
 )
+from spanish_input import spanish_integer
 from watch_reply import with_memory_event
-from .natural_schedule import natural_schedule
+from .natural_schedule import natural_schedule, separate_tone
 
 
 class ReminderAgent:
@@ -100,7 +103,24 @@ class ReminderAgent:
             parms["Reminder"] = previous_reminder
             self.set_message("¿Qué quieres cambiar en el recordatorio?")
             return
-        spoken = natural_schedule(self.userMessageText, madrid_now())
+        phrase, tone = separate_tone(self.userMessageText)
+        spoken = natural_schedule(phrase, madrid_now())
+        text_clause = re.search(r"\bque\s+(.+)", phrase, flags=re.IGNORECASE)
+        text_update = re.search(r"\b(?:texto|mensaje)\b", normalize(phrase))
+        new_request = requested_agent(phrase) == self.AGENT_NAME
+        if previous_reminder.get("Fecha") and not any((
+            spoken, text_clause, text_update, tone, new_request, explicit_confirmation(phrase),
+            spanish_integer(phrase) in range(24),
+        )):
+            reminder.update(previous_reminder)
+        if tone and not normalize(phrase):
+            reminder.update(previous_reminder)
+        if text_clause and spoken:
+            reminder["Texto"] = text_clause[1].strip().rstrip(".")
+        elif previous_reminder.get("Fecha") and not (text_update or new_request):
+            reminder["Texto"] = scalar(previous_reminder.get("Texto"))
+        if tone:
+            reminder["Tono"] = tone
         if "Fecha" in spoken and "Hora" not in spoken:
             reminder["Hora"] = scalar(previous_reminder.get("Hora"))
         reminder.update(spoken)

@@ -106,6 +106,8 @@ class PedidoPiensoAgent:
         elif state in self.INFO_STATES:
             parms["Pedido"] = old_orders
             self.show_info(state, orders)
+            if not old_orders and parms["Estado"] != state:
+                self.end_conversation()
             return
         if not isinstance(orders, list) or any(not isinstance(order, dict) for order in orders):
             parms["Pedido"] = old_orders

@@ -43,6 +43,15 @@ def negative_confirmation(text):
     return normalize(text) in {"no", "no confirmo", "aun no", "todavia no", "no es correcto"}
 
 
+def requested_agent(text):
+    words = normalize(text)
+    if re.match(r"^(?:por favor )?(?:avisame|recuerdame|pon(?:me)?(?: un| una)? (?:alarma|recordatorio)|(?:alarma|recordatorio) (?:para|en))\b", words):
+        return "Recordatorios"
+    if re.match(r"^(?:por favor )?(?:quiero pedir|quiero hacer un pedido|pide|pideme|haz un pedido)\b", words) and "pienso" in words.split():
+        return "PedidoPienso"
+    return None
+
+
 def is_exit(text, proposed_state, exit_state):
     return proposed_state == exit_state or normalize(text) in {
         "salir", "terminar", "cancelar", "cancela", "quiero salir",

@@ -72,7 +72,7 @@ def natural_schedule(user_text, now):
     if re.match(r"^(?:cambia|pon|edita|sustituye) (?:el )?(?:texto|mensaje)\b", text):
         return {}
     relative = re.search(
-        r"\b(?:dentro de|en) ([a-z0-9 ]+?) (minutos?|horas?|segundos?)\b", text
+        r"\b(?:para dentro de|dentro de|en|para) ([a-z0-9 ]+?) (minutos?|horas?|segundos?)\b", text
     )
     if relative:
         quantity, unit = relative.groups()
@@ -100,3 +100,16 @@ def natural_schedule(user_text, now):
     if hour:
         result["Hora"] = hour
     return result
+
+
+def separate_tone(text):
+    match = re.search(
+        r"(?:\s+(?:y\s+)?con\s+(?:el\s+)?|(?:^|[,.]\s*))tono\s*"
+        r"([\w\s]+?)[.!?]*$",
+        text,
+        re.IGNORECASE,
+    )
+    if not match:
+        return text, None
+    value = spanish_integer(match[1])
+    return text[:match.start()].rstrip(" ,"), f"tono{value}" if value in (1, 2, 3) else "tono1"

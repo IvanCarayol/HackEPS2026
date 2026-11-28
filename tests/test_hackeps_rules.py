@@ -5,7 +5,7 @@ from decimal import Decimal
 from importlib import import_module
 from unittest.mock import Mock, patch
 
-from agent_input import MADRID
+from agent_input import MADRID, requested_agent
 from PedidoPienso.PedidoPiensoAgent import PedidoPiensoAgent
 from PedidoPienso.order_rules import OrderError, active_stage, delivery_date, kilos, resolve, validate_program
 from Recordatorios.ReminderAgent import ReminderAgent
@@ -264,6 +264,39 @@ class MandatoryMatrixTest(unittest.TestCase):
             result["agent_state"]["ModelParms"]["Pedido"], preview["agent_state"]["ModelParms"]["Pedido"],
         )
         self.api["create_pedido"].assert_not_called()
+        standalone = run_agent(PedidoPiensoAgent, self.api, "¿Qué etapa tiene Can Rovira?", {
+            "Estado": "PP_INFO_PROGRAM", "Pedido": [{"Granja": "Can Rovira"}],
+        })
+        self.assertTrue(standalone["delete_conversation"])
+        self.assertIn("etapa 1", standalone["reply"])
+
+    def test_reminder_transcription_and_cross_agent_phrases(self):
+        api = {"create_reminder": Mock()}
+        module = import_module("Recordatorios.ReminderAgent")
+        self.assertEqual(requested_agent("Avísame dentro de 10 minutos"), "Recordatorios")
+        self.assertEqual(requested_agent("Quiero pedir, pienso."), "PedidoPienso")
+        with patch.object(module, "madrid_now", return_value=ORDER_NOW):
+            incomplete = run_agent(ReminderAgent, api, "Ponme un recordatorio para mañana.", {
+                "Estado": "REM_CAPTURE", "Reminder": {},
+            })
+            noise = run_agent(ReminderAgent, api, "Kirchner, Kirchner TV.", {
+                "Estado": "REM_CAPTURE", "Reminder": {"Texto": "Kirchner, Kirchner TV.", "Hora": "11:00"},
+            }, incomplete["agent_state"])
+            self.assertEqual(noise["agent_state"]["ModelParms"]["Reminder"]["Texto"], "")
+            self.assertIn("¿A qué hora", noise["reply"])
+            relative = run_agent(ReminderAgent, api, "Ponme un recordatorio para cinco minutos.", {
+                "Estado": "REM_CAPTURE", "Reminder": {},
+            })
+            self.assertIn("12:35", relative["reply"])
+            exact = run_agent(ReminderAgent, api,
+                "Avísame dentro de 10 minutos que tengo que vaciar la cuadra con el tono 2.", {
+                    "Estado": "REM_CAPTURE",
+                    "Reminder": {"Texto": "Tengo que vaciar la cuadra con el tono 2.", "Tono": "tono1"},
+                })
+            self.assertIn("12:40", exact["reply"])
+            self.assertIn("tono2", exact["reply"])
+            self.assertNotIn("con el tono", exact["reply"])
+        api["create_reminder"].assert_not_called()
 
     def test_reminder_edits_timeout_and_tones(self):
         api = {"create_reminder": Mock(return_value={"reminder": {"reminder_id": 28}})}

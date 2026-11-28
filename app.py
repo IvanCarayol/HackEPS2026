@@ -7,7 +7,7 @@ Run locally:
 """
 
 import logging
-from agent_input import as_dict, explicit_confirmation, madrid_now
+from agent_input import as_dict, explicit_confirmation, madrid_now, requested_agent
 from urllib.parse import urljoin
 
 import requests
@@ -253,6 +253,18 @@ def handle_agent_request(payload):
         return {"reply": "No he recibido texto del usuario."}
     if not selected_agent:
         return {"reply": "No he recibido selected_agent desde brain."}
+
+    target = requested_agent(user_text)
+    if (selected_agent in {"PedidoPienso", "Recordatorios"} and target
+            and target != selected_agent):
+        current = "pedidos de pienso" if selected_agent == "PedidoPienso" else "recordatorios"
+        message = f"Sigues en {current}. Di «salir» y luego repite la petición."
+        return {
+            "reply": message,
+            "voice_reply": message,
+            "delete_conversation": False,
+            "agent_state": payload.get("previous_state") or {},
+        }
 
     if selected_agent == "PedidoPienso":
         return handle_pedido_pienso(payload)
