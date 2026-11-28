@@ -1,3 +1,5 @@
+#include <math.h>
+#include <stdlib.h>
 #include <memory>
 #include <utility>
 #include "watch_app.h"
@@ -15,7 +17,7 @@ bool loaded = false;
 bool opened = false;
 bool touched = true;
 bool reminders = true;
-bool orderGraphOpen = false;
+bool graphAllOrders = false;
 bool confirming = false;
 int selected = 0;
 int calendarYear = 0;
@@ -331,6 +333,226 @@ void drawCalendar() {
   }
 }
 
+constexpr int MaxFeeds = 40;
+struct FeedTotal { String code; double kg = 0; };
+struct FeedTotals {
+  FeedTotal entries[MaxFeeds];
+  int count = 0;
+  int skipped = 0;
+
+  bool add(const String& code, double kg) {
+    if (code.isEmpty() || code.length() > 24 || !isfinite(kg) || kg < 0) return false;
+    for (int i = 0; i < count; ++i) {
+      if (entries[i].code == code) { entries[i].kg += kg; return true; }
+    }
+    if (count == MaxFeeds) return false;
+    entries[count++] = {code, kg};
+    return true;
+  }
+};
+constexpr const char* DefaultFeeds[] = {"CM-20", "CC-21", "CC-31", "CC-32"};
+constexpr uint32_t DefaultPrices[] = {245, 275, 260, 295};  // Thousandths of EUR/kg.
+bool pricesOpen = false;
+int graphView = 0;
+int graphPage = 0;
+int graphLastPage = 0;
+int priceIndex = 0;
+int editedPrice = 0;
+FeedTotals priceFeeds;
+
+bool readFeedTotals(JsonObjectConst order, FeedTotals& result) {
+  double total = 0;
+  JsonObjectConst breakdown = order["kg"].as<JsonObjectConst>();
+  if (breakdown.size()) {
+    for (JsonPairConst piece : breakdown) {
+      if (!piece.value().is<double>()) return false;
+      const double weight = piece.value().as<double>();
+      if (weight <= 0 || !result.add(piece.key().c_str(), weight)) return false;
+      total += weight;
+    }
+  } else {
+    // Older confirmed orders stored the same details in display text.
+    const String lines = order["lines"] | "";
+    size_t from = 0;
+    while (from < lines.length()) {
+      int end = lines.indexOf(", ", from);
+      if (end < 0) end = lines.length();
+      const String line = lines.substring(from, end);
+      String code;
+      String quantity;
+      const int colon = line.indexOf(": ");
+      const int kilos = line.indexOf(" kg");
+      if (kilos < 1) return false;
+      if (colon >= 0 && colon < kilos) {
+        code = line.substring(0, colon);
+        quantity = line.substring(colon + 2, kilos);
+      } else {
+        const int start = line.indexOf(" kg de ");
+        if (start < 1) return false;
+        const int stop = line.indexOf(" al silo ", start + 7);
+        if (stop < 0) return false;
+        code = line.substring(start + 7, stop);
+        quantity = line.substring(0, start);
+      }
+      char* tail = nullptr;
+      const double weight = strtod(quantity.c_str(), &tail);
+      if (!tail || *tail || tail == quantity.c_str() || weight <= 0 || !result.add(code, weight)) return false;
+      total += weight;
+      from = end + 2;
+    }
+  }
+  const double expected = order["kilos"].as<double>();
+  return expected > 0 && result.count > 0 && fabs(total - expected) <= fmax(0.01, expected * 0.00001);
+}
+
+FeedTotals savedFeedTotals() {
+  FeedTotals totals;
+  for (JsonObjectConst row : memory["orders"].as<JsonArrayConst>()) {
+    FeedTotals order;
+    if (!readFeedTotals(row, order)) { ++totals.skipped; continue; }
+    int additional = 0;
+    for (int i = 0; i < order.count; ++i) {
+      bool known = false;
+      for (int j = 0; j < totals.count; ++j) known |= totals.entries[j].code == order.entries[i].code;
+      if (!known) ++additional;
+    }
+    if (totals.count + additional > MaxFeeds) { ++totals.skipped; continue; }
+    for (int i = 0; i < order.count; ++i) totals.add(order.entries[i].code, order.entries[i].kg);
+  }
+  return totals;
+}
+
+String priceKey(const String& code) {
+  uint32_t hash = 2166136261U;
+  for (size_t i = 0; i < code.length(); ++i) hash = (hash ^ uint8_t(code[i])) * 16777619U;
+  char key[12];
+  snprintf(key, sizeof(key), "p%08lx", static_cast<unsigned long>(hash));
+  return String(key);
+}
+
+uint32_t priceFor(const String& code, Preferences& prices) {
+  for (size_t i = 0; i < sizeof(DefaultPrices) / sizeof(DefaultPrices[0]); ++i) {
+    if (code == DefaultFeeds[i]) return prices.getUInt(priceKey(code).c_str(), DefaultPrices[i]);
+  }
+  const uint32_t fallback = 310 + strtoul(priceKey(code).c_str() + 1, nullptr, 16) % 87;
+  return prices.getUInt(priceKey(code).c_str(), fallback);
+}
+
+void selectPrice(int index) {
+  priceIndex = constrain(index, 0, priceFeeds.count - 1);
+  Preferences prices;
+  prices.begin("feed-prices", true);
+  editedPrice = priceFor(priceFeeds.entries[priceIndex].code, prices);
+  prices.end();
+}
+
+void drawPrices() {
+  const int width = gfx->width();
+  const String code = priceFeeds.entries[priceIndex].code;
+  writeLabel(26, 105, "Pienso " + code, uiColorAccentGreen(), 28);
+  button(14, 155, 64, "<", RGB565_WHITE);
+  button(width - 78, 155, 64, ">", RGB565_WHITE);
+  writeLabel(153, 163, String(priceIndex + 1) + "/" + String(priceFeeds.count), RGB565_WHITE, 9);
+  writeLabel(43, 230, String(editedPrice / 1000.0, 3) + " EUR/kg", RGB565_WHITE, 30);
+  constexpr const char* labels[] = {"-0.010", "-0.001", "+0.001", "+0.010"};
+  for (int i = 0; i < 4; ++i) button(10 + i * 98, 294, 91, labels[i], uiColorAccentPurple());
+  button(10, 370, width - 20, "Guardar precio", uiColorAccentGreen());
+}
+
+uint16_t graphColor(int index) {
+  const uint8_t colors[][3] = {{168, 96, 255}, {79, 225, 152}, {83, 174, 246},
+                               {241, 122, 170}, {248, 190, 85}, {177, 180, 205}};
+  const auto& rgb = colors[index % 6];
+  return gfx->color565(rgb[0], rgb[1], rgb[2]);
+}
+
+void drawCostBars(const FeedTotals& totals) {
+  constexpr int left = 34, right = 376, top = 154, bottom = 313, barWidth = 46;
+  Preferences prices;
+  prices.begin("feed-prices", true);
+  double costs[MaxFeeds];
+  double scale = 0;
+  for (int i = 0; i < totals.count; ++i) {
+    costs[i] = totals.entries[i].kg * priceFor(totals.entries[i].code, prices) / 1000.0;
+    scale = fmax(scale, costs[i]);
+  }
+  prices.end();
+  graphLastPage = (totals.count - 1) / 4;
+  graphPage = constrain(graphPage, 0, graphLastPage);
+  const int start = graphPage * 4;
+  const int columns = min(4, totals.count - start);
+  const int spacing = (right - left) / columns;
+  gfx->fillRect(left, bottom, right - left, 2, uiColorMutedText());
+  for (int i = 0; i < columns; ++i) {
+    const int index = start + i;
+    const int center = left + spacing * i + spacing / 2;
+    const int bar = scale > 0 ? int(costs[index] * (bottom - top) / scale) : 0;
+    if (bar) gfx->fillRect(center - barWidth / 2, bottom - bar, barWidth, bar, graphColor(i % 2));
+    const String cost = String(costs[index], 0);
+    writeLabel(center - int(cost.length()) * 6, bottom - bar - 23, cost, RGB565_WHITE, 9);
+    writeLabel(center - 36, bottom + 12, totals.entries[index].code, uiColorMutedText(), 6);
+  }
+  if (graphLastPage) {
+    button(18, 345, 56, "<", RGB565_WHITE);
+    button(334, 345, 56, ">", RGB565_WHITE);
+    writeLabel(174, 353, String(graphPage + 1) + "/" + String(graphLastPage + 1), RGB565_WHITE, 6);
+  }
+}
+
+void drawKilosShare(const FeedTotals& totals) {
+  double total = 0;
+  for (int i = 0; i < totals.count; ++i) total += totals.entries[i].kg;
+  constexpr int left = 34, top = 153, width = 342, height = 95;
+  constexpr int LegendColumns = 2;
+  const int slices = min(totals.count, 6);
+  double used = 0;
+  int previous = 0;
+  for (int i = 0; i < slices; ++i) {
+    const bool other = i == 5 && totals.count > 6;
+    const double weight = other ? total - used : totals.entries[i].kg;
+    used += weight;
+    const int end = i == slices - 1 ? width : constrain(int(lround(width * used / total)), previous, width);
+    if (end > previous) {
+      gfx->fillRect(left + previous, top, end - previous, height, graphColor(i));
+    }
+    previous = end;
+    const int x = left + (i % LegendColumns) * (width / LegendColumns);
+    const int y = 272 + (i / LegendColumns) * 28;
+    const String percent = slices == 1 ? String("100%") : String(100 * weight / total, 1) + "%";
+    const String code = other ? String("Otros") : totals.entries[i].code.substring(0, 11 - percent.length());
+    gfx->fillRect(x, y + 2, 12, 12, graphColor(i));
+    writeLabel(x + 17, y, code + " " + percent, RGB565_WHITE, 12);
+  }
+}
+
+void drawOrderCharts() {
+  graphLastPage = 0;
+  if (graphView == 1) {
+    button(14, 125, gfx->width() - 28, "Grafico de kilos", uiColorAccentGreen());
+    button(14, 185, gfx->width() - 28, "Grafico de costes", uiColorAccentPurple());
+    button(14, 245, gfx->width() - 28,
+           graphAllOrders ? "Ver pedido actual" : "Ver todos los pedidos", uiColorAccentGreen());
+  } else {
+    FeedTotals totals;
+    String label = "Pedidos guardados";
+    if (graphAllOrders) {
+      totals = savedFeedTotals();
+    } else {
+      const JsonObjectConst order = memory["orders"][selected].as<JsonObjectConst>();
+      if (!readFeedTotals(order, totals)) totals.count = 0;
+      label = "Pedido " + String(order["id"] | "");
+    }
+    fillUiRoundedPanel(18, 72, gfx->width() - 36, 310, 12, uiColorPanel());
+    writeLabel(34, 90, graphView == 2 ? "Reparto por kilos (%)" : "Coste estimado (EUR)", RGB565_WHITE, 28);
+    writeLabel(34, 116, label, uiColorMutedText(), 28);
+    if (!totals.count) writeLabel(34, 193, "Sin desglose por pienso", uiColorMutedText(), 28);
+    else if (graphView == 2) drawKilosShare(totals);
+    else drawCostBars(totals);
+    if (totals.skipped) writeLabel(20, 432, String(totals.skipped) + " pedidos sin desglose", uiColorMutedText(), 30);
+  }
+  drawOrderGraphButton("Volver");
+}
+
 void drawOrderDetails(JsonObjectConst row) {
   const int width = gfx->width();
   const int chars = (width - 36) / 12;
@@ -356,44 +578,17 @@ void drawOrderPageNumber(size_t count) {
   writeLabel(center - static_cast<int>(pageLabel.length()) * 6, y, pageLabel, RGB565_WHITE, 6);
 }
 
-void drawOrderGraph(JsonObjectConst row) {
-  constexpr int Prices[] = {245, 275, 260, 295};
-  constexpr int PriceScale = 400;
-  constexpr int ChartLeft = 34;
-  constexpr int ChartRight = 376;
-  constexpr int ChartTop = 164;
-  constexpr int ChartBottom = 334;
-  constexpr int BarWidth = 46;
-  constexpr int BarCount = sizeof(Prices) / sizeof(Prices[0]);
-  const int spacing = (ChartRight - ChartLeft) / BarCount;
-
-  fillUiRoundedPanel(18, 72, gfx->width() - 36, 300, 12, uiColorPanel());
-  writeLabel(34, 90, "Precios de ejemplo (EUR/t)", RGB565_WHITE, 28);
-  writeLabel(34, 120, "Pedido " + String(row["id"] | ""), uiColorMutedText(), 28);
-  gfx->fillRect(ChartLeft, ChartBottom, ChartRight - ChartLeft, 2, uiColorMutedText());
-  for (int index = 0; index < BarCount; ++index) {
-    const int center = ChartLeft + spacing * index + spacing / 2;
-    const int barHeight = Prices[index] * (ChartBottom - ChartTop) / PriceScale;
-    const int y = ChartBottom - barHeight;
-    gfx->fillRect(center - BarWidth / 2, y, BarWidth, barHeight,
-                  index % 2 == 0 ? uiColorAccentPurple() : uiColorAccentGreen());
-    writeLabel(center - 18, y - 22, String(Prices[index]), RGB565_WHITE, 3);
-    writeLabel(center - 6, ChartBottom + 12, String(index + 1), uiColorMutedText(), 1);
-  }
-  drawOrderGraphButton("Volver");
-}
-
 void drawOrders() {
+  if (graphView) {
+    drawOrderCharts();
+    return;
+  }
   JsonArrayConst rows = memory["orders"].as<JsonArrayConst>();
   if (rows.size() == 0) {
     writeLabel(18, 116, "Sin pedidos", uiColorMutedText(), 30);
     return;
   }
   if (selected >= static_cast<int>(rows.size())) selected = rows.size() - 1;
-  if (orderGraphOpen) {
-    drawOrderGraph(rows[selected]);
-    return;
-  }
   drawOrderDetails(rows[selected]);
   drawOrderGraphButton("Gráficas");
   drawOrderArrow(-1, "<");
@@ -432,10 +627,36 @@ void consumeWatchMemoryReply(String& reply) {
   JsonObjectConst event = document.as<JsonObjectConst>();
   const String id = event["id"] | "";
   const String kind = event["kind"] | "";
+  if (kind == "order_batch" &&
+      (reply.startsWith("Pedidos creados:") || reply.startsWith("Pedidos confirmados:"))) {
+    for (JsonArrayConst part : event["orders"].as<JsonArrayConst>()) {
+      const String partId = part[0] | "";
+      if (partId.isEmpty() || partId.length() > 64 || !part[1].is<float>()) continue;
+      DynamicJsonDocument entry(512);
+      entry["id"] = partId;
+      entry["farm"] = event["farm"].as<String>();
+      entry["date"] = event["date"].as<String>();
+      entry["lot"] = event["lot"].as<String>();
+      entry["kilos"] = part[1].as<float>();
+      if (part[2].is<JsonObjectConst>()) entry["kg"].set(part[2]);
+      remember(entry.as<JsonObjectConst>(), false);
+    }
+    return;
+  }
   if (id.length() == 0 || id.length() > 64) return;
   if (kind == "reminder" && reply == "Recordatorio creado." &&
       event["scheduled_at"].is<const char*>()) {
     remember(event, true);
+  } else if (kind == "reminder_cancel" && reply == "Aviso " + id + " cancelado.") {
+    loadSnapshot();
+    auto rows = memory["reminders"].as<JsonArray>();
+    for (size_t index = 0; index < rows.size(); ++index) {
+      if (rows[index]["id"].as<String>() == id) {
+        rows.remove(index);
+        saveSnapshot();
+        break;
+      }
+    }
   } else if (kind == "order" && reply == "Pedido " + id + " creado." &&
              event["date"].is<const char*>() &&
              event["farm"].is<const char*>() && event["kilos"].is<float>()) {
@@ -449,22 +670,26 @@ void renderWatchMemory() {
   const int height = gfx->height();
   gfx->fillScreen(uiColorBackground());
   drawUiHeader(48);
-  const String title = reminders ? "Calendario" : "Pedidos";
+  const String title = pricesOpen ? "Precios" : reminders ? "Calendario" : "Pedidos";
   const int titleX = uiHeaderLeftCenter() - static_cast<int>(title.length()) * 6;
   writeLabel(titleX, BATTERY_WIDGET_MARGIN + (BATTERY_WIDGET_HEIGHT - 16) / 2,
              title, uiColorAccentPurple(), 19);
   drawHomeBackButton();
-  if (reminders) drawCalendar();
+  if (pricesOpen) drawPrices();
+  else if (reminders) drawCalendar();
   else drawOrders();
   const int statusY = reminders ? CalendarTop + 6 * CalendarCellHeight : height - 18;
   writeLabel(14, statusY, status, uiColorMutedText(), (width - 28) / 12);
 }
 
-void openWatchMemory(bool showReminders) {
+static void prepareWatchMemory(bool showReminders) {
   opened = true;
   touched = false;
   reminders = showReminders;
-  orderGraphOpen = false;
+  pricesOpen = false;
+  graphView = 0;
+  graphPage = 0;
+  graphAllOrders = false;
   confirming = false;
   loadSnapshot();
   if (reminders) {
@@ -474,6 +699,30 @@ void openWatchMemory(bool showReminders) {
     const int count = memory["orders"].as<JsonArrayConst>().size();
     selected = count > 0 ? count - 1 : 0;
   }
+}
+
+void openWatchMemory(bool showReminders) {
+  prepareWatchMemory(showReminders);
+  renderWatchMemory();
+}
+
+void openOrderChart(bool showCost) {
+  uiMode = UI_MODE_HOME;
+  prepareWatchMemory(false);
+  graphAllOrders = true;
+  graphView = showCost ? 3 : 2;
+  graphPage = 0;
+  renderWatchMemory();
+}
+
+void openFeedPrices() {
+  uiMode = UI_MODE_HOME;
+  prepareWatchMemory(false);
+  pricesOpen = true;
+  status = "";
+  priceFeeds = savedFeedTotals();
+  for (const char* code : DefaultFeeds) priceFeeds.add(code, 0);
+  selectPrice(0);
   renderWatchMemory();
 }
 
@@ -493,7 +742,8 @@ void serviceWatchMemory() {
   touched = true;
   markUserInteraction();
   if (isHomeBackTap(point.x, point.y)) {
-    showHomeMenu();
+    if (pricesOpen) openLocalVoiceMenu(LocalVoiceMenu::Settings);
+    else showHomeMenu();
     return;
   }
 
@@ -501,7 +751,24 @@ void serviceWatchMemory() {
   const int width = gfx->width();
   const int x = point.x;
   const int y = point.y;
-  if (reminders) {
+  if (pricesOpen) {
+    if (y >= 155 && y < 187) {
+      if (x < 78) selectPrice(priceIndex - 1);
+      else if (x >= width - 78) selectPrice(priceIndex + 1);
+      status = "";
+    } else if (y >= 294 && y < 326 && x >= 10 && x < 402) {
+      constexpr int delta[] = {-10, -1, 1, 10};
+      editedPrice = constrain(editedPrice + delta[(x - 10) / 98], 0, 100000);
+      status = "";
+    } else if (y >= 370 && y < 402) {
+      Preferences prices;
+      status = "No se pudo guardar";
+      if (prices.begin("feed-prices", false)) {
+        if (prices.putUInt(priceKey(priceFeeds.entries[priceIndex].code).c_str(), editedPrice)) status = "Precio guardado";
+        prices.end();
+      }
+    }
+  } else if (reminders) {
     if (calendarMonth < 1 || calendarMonth > 12) return;
     if (y >= 57 && y < 89) {
       if (x < 70) shiftMonth(-1);
@@ -526,17 +793,31 @@ void serviceWatchMemory() {
     }
   } else {
     const JsonArrayConst rows = memory["orders"].as<JsonArrayConst>();
-    if (rows.size() == 0) return;
     const int graphLeft = orderGraphButtonLeft();
     const int graphTop = orderGraphButtonTop();
+    const int oldGraphView = graphView;
+    const int oldGraphPage = graphPage;
+    const bool oldScope = graphAllOrders;
     if (x >= graphLeft && x < graphLeft + OrderGraphButtonWidth &&
-        y >= graphTop && y < graphTop + OrderGraphButtonHeight) {
-      orderGraphOpen = !orderGraphOpen;
+        y >= graphTop && y < graphTop + OrderGraphButtonHeight &&
+        (graphView || rows.size() > 0)) {
+      graphView = graphView > 1 ? 1 : graphView == 1 ? 0 : 1;
+      if (graphView == 1 && oldGraphView == 0) graphAllOrders = false;
+      graphPage = 0;
+    } else if (graphView == 1 && x >= 14 && x < width - 14) {
+      if (y >= 125 && y < 157) graphView = 2;
+      else if (y >= 185 && y < 217) graphView = 3;
+      else if (y >= 245 && y < 277 && rows.size() > 0) graphAllOrders = !graphAllOrders;
+    } else if (graphView == 3 && y >= 345 && y < 377) {
+      if (x >= 18 && x < 74 && graphPage > 0) --graphPage;
+      if (x >= 334 && x < 390 && graphPage < graphLastPage) ++graphPage;
+    }
+    if (graphView != oldGraphView || graphPage != oldGraphPage || graphAllOrders != oldScope) {
       gfx->fillRect(0, 48, width, height - 48, uiColorBackground());
       drawOrders();
       return;
     }
-    if (orderGraphOpen || y < orderArrowTop() || y >= orderArrowTop() + OrderArrowHeight) return;
+    if (graphView || rows.size() == 0 || y < orderArrowTop() || y >= orderArrowTop() + OrderArrowHeight) return;
     const int previous = orderArrowLeft(-1);
     const int next = orderArrowLeft(1);
     const int oldSelection = selected;

@@ -1,7 +1,13 @@
+import re
 from datetime import datetime
 
-from agent_input import as_dict, explicit_confirmation, is_exit, madrid_now, scalar, valid_madrid_instant
+from agent_input import (
+    MADRID, as_dict, explicit_confirmation, is_exit, madrid_now, negative_confirmation, normalize, requested_agent,
+    scalar, valid_madrid_instant,
+)
+from spanish_input import spanish_integer
 from watch_reply import with_memory_event
+from .natural_schedule import natural_schedule, separate_tone
 
 
 class ReminderAgent:
@@ -81,13 +87,55 @@ class ReminderAgent:
         self.chatGPTResponse["ModelParms"] = parms
 
         state = scalar(proposed.get("Estado"))
-        if is_exit(self.userMessageText, state, "REM_EXIT"):
+        pending_cancel = as_dict(previous.get("Cancelacion"))
+        if previous.get("Estado") == "REM_CONFIRM_CANCEL" and explicit_confirmation(self.userMessageText):
+            parms.update(Estado="REM_CANCEL_CREATE", Cancelacion=pending_cancel)
+            return
+        cancel_request = re.match(
+            r"^(?:quiero )?(?:cancelar|cancela|borra|elimina) (?:(?:el|la|un|una) )?(?:aviso|alarma|recordatorio)\b",
+            normalize(self.userMessageText),
+        )
+        if not cancel_request and is_exit(self.userMessageText, state, "REM_EXIT"):
             parms["Estado"] = "REM_EXIT"
             self.set_message("He cerrado la conversación de recordatorios.")
             return
-        if state in self.INFO_STATES or state == "REM_CANCEL":
-            self.set_message("Puedes crear un recordatorio. Dime la fecha y la hora.")
+        if state in self.INFO_STATES:
+            parms["Reminder"] = previous_reminder or self.build_default_reminder()
+            self.list_reminders()
             return
+        if cancel_request or state == "REM_CANCEL" or previous.get("Estado") in {"REM_CANCEL", "REM_CONFIRM_CANCEL"}:
+            parms["Reminder"] = previous_reminder or self.build_default_reminder()
+            parms["Estado"] = "REM_CANCEL"
+            if negative_confirmation(self.userMessageText):
+                self.set_message("Conservo el aviso. Indica otro recordatorio o di «salir».")
+            else:
+                self.prepare_cancellation(parms)
+            return
+        if previous.get("Estado") == "REM_CONFIRM" and negative_confirmation(self.userMessageText):
+            parms["Reminder"] = previous_reminder
+            self.set_message("¿Qué quieres cambiar en el recordatorio?")
+            return
+        phrase, tone = separate_tone(self.userMessageText)
+        spoken = natural_schedule(phrase, madrid_now())
+        text_clause = re.search(r"\bque\s+(.+)", phrase, flags=re.IGNORECASE)
+        text_update = re.search(r"\b(?:texto|mensaje)\b", normalize(phrase))
+        new_request = requested_agent(phrase) == self.AGENT_NAME
+        if previous_reminder.get("Fecha") and not any((
+            spoken, text_clause, text_update, tone, new_request, explicit_confirmation(phrase),
+            spanish_integer(phrase) in range(24),
+        )):
+            reminder.update(previous_reminder)
+        if tone and not normalize(phrase):
+            reminder.update(previous_reminder)
+        if text_clause and spoken:
+            reminder["Texto"] = text_clause[1].strip().rstrip(".")
+        elif previous_reminder.get("Fecha") and not (text_update or new_request):
+            reminder["Texto"] = scalar(previous_reminder.get("Texto"))
+        if tone:
+            reminder["Tono"] = tone
+        if "Fecha" in spoken and "Hora" not in spoken:
+            reminder["Hora"] = scalar(previous_reminder.get("Hora"))
+        reminder.update(spoken)
         if state == "REM_WAITING_REQUEST" and not any(reminder[k] for k in ("Fecha", "Hora", "Texto")):
             parms["Estado"] = state
             self.set_message("¿Para qué fecha y hora quieres el recordatorio?")
@@ -119,6 +167,9 @@ class ReminderAgent:
         if parms["Estado"] == "REM_EXIT":
             self.end_conversation()
             return
+        if parms["Estado"] == "REM_CANCEL_CREATE":
+            self.cancel_existing(parms)
+            return
         if parms["Estado"] != "REM_CREATE" or parms["Validado"] != "Si":
             return
         try:
@@ -142,6 +193,68 @@ class ReminderAgent:
         }
         parms["Validado"] = "No"
         self.set_message("Recordatorio creado.")
+        self.end_conversation()
+
+    def list_reminders(self):
+        try:
+            items = self.brain_api["list_reminders"](include_closed=False, limit=5)["reminders"]
+            summaries = []
+            for item in items:
+                scheduled = datetime.fromisoformat(item["scheduled_at"].replace("Z", "+00:00"))
+                if scheduled.tzinfo is not None:
+                    scheduled = scheduled.astimezone(MADRID)
+                text = scalar(item.get("text")) or "Alarma sin texto"
+                summaries.append(f"Aviso {item['reminder_id']}, {scheduled:%d/%m %H:%M}: {text[:70]}")
+            self.set_message(" · ".join(summaries) if summaries else "No hay recordatorios pendientes.")
+        except (KeyError, ValueError, OSError):
+            self.set_message("No he podido consultar los recordatorios. Inténtalo de nuevo.")
+
+    def prepare_cancellation(self, parms):
+        parms["Estado"] = "REM_CANCEL"
+        query = normalize(self.userMessageText)
+        query = re.sub(r"^(?:quiero )?(?:cancelar|cancela|borra|elimina)\s*", "", query)
+        query = re.sub(r"^(?:(?:el|la|un|una) )?(?:aviso|alarma|recordatorio)(?: numero| de)?\b\s*", "", query)
+        number = spanish_integer(query)
+        try:
+            items = self.brain_api["list_reminders"](include_closed=False, limit=50)["reminders"]
+            matches = [
+                row for row in items
+                if (str(row["reminder_id"]) == str(number) if number is not None
+                    else bool(query) and query in normalize(row.get("text")))
+            ]
+        except (KeyError, ValueError, OSError):
+            self.set_message("No pude consultar los avisos activos. Inténtalo de nuevo.")
+            return
+        if len(matches) != 1:
+            candidates = matches or items
+            options = ", ".join(str(row["reminder_id"]) for row in candidates[:5])
+            self.set_message(f"Indica el número del aviso. Avisos disponibles: {options}."
+                             if options else "No hay avisos activos para cancelar.")
+            return
+        row = matches[0]
+        reminder_id = str(row["reminder_id"])
+        title = scalar(row.get("text")) or "Alarma sin texto"
+        when = scalar(row.get("scheduled_at"))[:16].replace("T", " ")
+        parms.update(Estado="REM_CONFIRM_CANCEL", Cancelacion={"id": reminder_id})
+        self.set_message(f"¿Confirmas cancelar el aviso {reminder_id}, {title}, del {when}?")
+
+    def cancel_existing(self, parms):
+        reminder_id = scalar(as_dict(parms.get("Cancelacion")).get("id"))
+        parms["Estado"] = "REM_CAPTURE"
+        parms.pop("Cancelacion", None)
+        if not reminder_id:
+            self.set_message("Indica qué aviso quieres cancelar.")
+            return
+        try:
+            result = self.brain_api["cancel_reminder"](reminder_id)
+            if result.get("updated") is not True:
+                self.set_message("Brain no confirmó la cancelación. Consulta los avisos activos.")
+                return
+        except (KeyError, ValueError, OSError):
+            self.set_message("No pude comprobar la cancelación. Consulta los avisos activos.")
+            return
+        self.memory_event = {"kind": "reminder_cancel", "id": reminder_id}
+        self.set_message(f"Aviso {reminder_id} cancelado.")
         self.end_conversation()
 
     def validateReminder(self, reminder):

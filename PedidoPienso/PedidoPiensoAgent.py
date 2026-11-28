@@ -3,9 +3,9 @@ from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal
 
-from agent_input import as_dict, explicit_confirmation, is_exit, scalar
+from agent_input import as_dict, explicit_confirmation, is_exit, negative_confirmation, scalar
 from watch_reply import with_memory_event
-from .order_rules import OrderError, delivery_date, kilos, resolve, validate_program
+from .order_rules import OrderError, active_stage, delivery_date, kilos, resolve, split_order, stage_summary, validate_program
 
 
 class PedidoPiensoAgent:
@@ -15,6 +15,7 @@ class PedidoPiensoAgent:
         "PP_INFO_FARMS",
         "PP_INFO_SILOS",
         "PP_INFO_PROGRAM",
+        "PP_INFO_FEEDS",
         "PP_INFO_PEDIDO",
     }
     VALID_STATES = {
@@ -39,6 +40,7 @@ class PedidoPiensoAgent:
         self.chatGPTResponse = self.prevState
         self.delete_conversation_requested = False
         self.memory_event = None
+        self.stage_message = ""
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -85,8 +87,10 @@ class PedidoPiensoAgent:
         proposed = as_dict(as_dict(self.chatGPTResponse).get("ModelParms"))
         previous = as_dict(self.prevState.get("ModelParms"))
         old_orders = previous.get("Pedido", [])
+        self.farm_informed = scalar(previous.get("GranjaInformada"))
         orders = deepcopy(proposed.get("Pedido", old_orders))
         parms = {"Estado": "PP_CAPTURE", "Validado": "No", "Pedido": orders}
+        parms["GranjaInformada"] = self.farm_informed
         self.chatGPTResponse = self.build_default_state()
         self.chatGPTResponse["ModelParms"] = parms
 
@@ -95,9 +99,22 @@ class PedidoPiensoAgent:
             parms["Estado"] = "PP_EXIT"
             self.set_message("He cerrado la conversación de pedidos.")
             return
-        if state in self.INFO_STATES:
+        if previous.get("Estado") == "PP_BATCH_UNCERTAIN":
+            parms.update(previous)
+            self.set_message("Hay un reparto sin verificar. Revisa los pedidos en Brain y di «salir» cuando termines.")
+            return
+        if previous.get("Estado") == "PP_CONFIRM" and negative_confirmation(self.userMessageText):
             parms["Pedido"] = old_orders
-            self.set_message("Puedo preparar un pedido. Indica la granja, el pienso, los kilos y el silo.")
+            self.set_message("¿Qué dato quieres cambiar en el pedido?")
+            return
+        if state == "PP_INFO_PEDIDO":
+            orders = deepcopy(old_orders)
+            parms["Pedido"] = orders
+        elif state in self.INFO_STATES:
+            parms["Pedido"] = old_orders
+            self.show_info(state, orders)
+            if not old_orders and parms["Estado"] != state:
+                self.end_conversation()
             return
         if not isinstance(orders, list) or any(not isinstance(order, dict) for order in orders):
             parms["Pedido"] = old_orders
@@ -113,7 +130,7 @@ class PedidoPiensoAgent:
                 raise OrderError("Cada pedido admite una sola granja. ¿Con cuál quieres continuar?")
             order = self.validatePedido(orders[0])
         except OrderError as error:
-            self.set_message(str(error))
+            self.set_message(f"{self.stage_message} {error}".strip())
             return
         except Exception:
             if self.logger:
@@ -122,11 +139,15 @@ class PedidoPiensoAgent:
             return
 
         parms["Pedido"] = [order]
+        parts = split_order(order)
+        if len(parts) > 1:
+            parms["Partes"] = parts
         parms["Validado"] = "Si"
         if (explicit_confirmation(self.userMessageText)
                 and previous.get("Estado") == "PP_CONFIRM"
                 and previous.get("Validado") == "Si"
-                and [order] == old_orders):
+                and [order] == old_orders
+                and previous.get("Partes", [order]) == parts):
             parms["Estado"] = "PP_CREATE"
             return
 
@@ -137,9 +158,17 @@ class PedidoPiensoAgent:
         )
         date = datetime.strptime(order["FechaPedido"], "%Y%m%d").strftime("%d/%m/%Y")
         notes = f" Observaciones: {order['Observaciones']}." if order["Observaciones"] else ""
+        if len(parts) > 1:
+            lines = " | ".join(
+                f"Pedido {number}: " + ", ".join(
+                    f"{line['kilos']:g} kg de {line['pienso']} al silo {line['silo']}"
+                    for line in self.order_lines(part)
+                )
+                for number, part in enumerate(parts, 1)
+            )
         self.set_message(
-            f"Granja {order['Granja']}, lote {order['LoteGranja']}, {date}. "
-            f"{lines}.{notes} ¿Confirmas el pedido?"
+            (f"{self.stage_message} Granja {order['Granja']}, lote {order['LoteGranja']}, {date}. "
+             f"{lines}.{notes} ¿Confirmas el pedido?").lstrip()
         )
 
     def processResponse(self):
@@ -148,6 +177,9 @@ class PedidoPiensoAgent:
             self.end_conversation()
             return
         if parms["Estado"] != "PP_CREATE" or parms["Validado"] != "Si":
+            return
+        if "Partes" in parms:
+            self.create_parts(parms)
             return
         try:
             result = self.createPedido(parms["Pedido"][0])
@@ -167,6 +199,7 @@ class PedidoPiensoAgent:
             "kind": "order", "id": str(order_id), "farm": order["Granja"],
             "date": order["FechaPedido"], "lot": order["LoteGranja"],
             "kilos": sum(line["kilos"] for line in lines),
+            "kg": self.kilos_by_feed(lines),
             "lines": ", ".join(
                 f"{line['pienso']}: {line['kilos']:g} kg / silo {line['silo']}" for line in lines
             ),
@@ -174,6 +207,37 @@ class PedidoPiensoAgent:
         parms["Validado"] = "No"
         self.set_message(f"Pedido {order_id} creado.")
         self.end_conversation()
+
+    def create_parts(self, parms):
+        accepted = []
+        for index, part in enumerate(parms["Partes"], 1):
+            try:
+                result = self.createPedido(part)
+                order_id = scalar(result["pedido"]["pedido_id"])
+                if not order_id:
+                    raise ValueError("Falta el identificador del pedido.")
+                lines = self.order_lines(part)
+                accepted.append([order_id, sum(line["kilos"] for line in lines), self.kilos_by_feed(lines)])
+            except Exception:
+                parms["PedidosConfirmados"] = accepted
+                parms["Estado"] = "PP_BATCH_UNCERTAIN"
+                parms["Validado"] = "No"
+                ids = ", ".join(item[0] for item in accepted) or "ninguno"
+                self.set_message(
+                    f"Pedidos confirmados: {ids}. No pude comprobar la parte {index}. "
+                    "Revisa los pedidos en Brain antes de repetir."
+                )
+                break
+        else:
+            parms["Validado"] = "No"
+            self.set_message("Pedidos creados: " + ", ".join(item[0] for item in accepted) + ".")
+            self.end_conversation()
+        if accepted:
+            order = parms["Pedido"][0]
+            self.memory_event = {
+                "kind": "order_batch", "orders": accepted[-10:], "farm": order["Granja"],
+                "date": order["FechaPedido"], "lot": order["LoteGranja"],
+            }
 
     def validatePedido(self, draft):
         if not scalar(draft.get("Granja")):
@@ -183,6 +247,11 @@ class PedidoPiensoAgent:
         farm = self.brain_api["get_farm"](farm_code)["farm"]
         if farm["Vigente"] is not True:
             raise OrderError("Esa granja no está vigente. Indica otra granja.")
+        program = self.brain_api["get_farm_program"](farm_code)["program"]
+        if farm_code != getattr(self, "farm_informed", ""):
+            self.stage_message = stage_summary(program)
+            self.farm_informed = farm_code
+            self.chatGPTResponse["ModelParms"]["GranjaInformada"] = farm_code
 
         lots = self.brain_api["get_farm_lots"](farm_code)["lots"]
         active = [lot for lot in lots if lot["Estado"] is True and lot["Granja"] == farm_code]
@@ -221,16 +290,21 @@ class PedidoPiensoAgent:
                 if not scalar(allocation.get("Silo")):
                     raise OrderError(f"¿En qué silo quieres el pienso {feed}?")
                 silo = resolve(allocation["Silo"], silos, "Silo", "silo")
-                quantity = kilos(allocation.get("Kilos"))
+                quantity = kilos(allocation.get("Kilos"), maximum=None)
                 silo_totals[silo] += quantity
-                normalized_allocations.append({"Kilos": format(quantity.normalize(), "f"), "Silo": silo})
+                normalized_allocations.append({
+                    "Kilos": format(quantity.normalize(), "f").replace(".", ","), "Silo": silo,
+                })
             normalized_groups.append({"Pienso": feed, "LineasPienso": normalized_allocations})
 
         for silo, total in silo_totals.items():
             if total > capacities[silo]:
                 raise OrderError(f"El silo {silo} admite {capacities[silo]} kg. Corrige los kilos o el reparto.")
-        if not 5000 <= sum(silo_totals.values()) <= 27000:
-            raise OrderError("El pedido debe sumar entre 5.000 y 27.000 kg. ¿Qué cantidad quieres corregir?")
+        total = sum(silo_totals.values())
+        if total < 5000:
+            raise OrderError("Cada pedido debe sumar entre 5.000 y 27.000 kg. Indica al menos 5.000 kg.")
+        if total > 27000 and program["program_type"] == "ENGORDE":
+            normalized_groups.sort(key=lambda group: feeds[group["Pienso"]]["Etapa"] or 0)
 
         order = {
             "Granja": farm_code,
@@ -239,14 +313,70 @@ class PedidoPiensoAgent:
             "Lineas": normalized_groups,
             "Observaciones": scalar(draft.get("Observaciones")),
         }
-        program = self.brain_api["get_farm_program"](farm_code)["program"]
         validate_program(program, normalized_groups, feeds)
+        if total > 27000 and program["program_type"] == "ENGORDE":
+            projected = {**program, "rows": [dict(row) for row in program["rows"]]}
+            stages = {row["Etapa"]: row for row in projected["rows"]}
+            for part in split_order(order):
+                validate_program(projected, part["Lineas"], feeds)
+                for group in part["Lineas"]:
+                    row = stages[feeds[group["Pienso"]]["Etapa"]]
+                    quantity = sum(kilos(line["Kilos"], maximum=None) for line in group["LineasPienso"])
+                    row["Real"] = Decimal(str(row["Real"])) + quantity
         return order
+
+    def show_info(self, state, orders):
+        try:
+            if state == "PP_INFO_FARMS":
+                farms = self.brain_api["get_farms"]()["farms"]
+                items = [f"{farm['Nombre']} ({farm['Granja']})" for farm in farms]
+            elif state == "PP_INFO_FEEDS":
+                catalog = self.brain_api["get_piensos"]()["piensos"]
+                items = [f"{row['Pienso']} · {row['Descripcion']}" for row in catalog]
+            else:
+                farm = as_dict(orders[0]).get("Granja") if isinstance(orders, list) and orders else ""
+                if not scalar(farm):
+                    self.set_message("¿De qué granja quieres consultar los datos?")
+                    self.chatGPTResponse["ModelParms"]["Estado"] = state
+                    return
+                farms = self.brain_api["get_farms"]()["farms"]
+                code = resolve(farm, farms, "Granja", "granja", "Nombre")
+                if state == "PP_INFO_SILOS":
+                    silos = self.brain_api["get_farm_silos"](code)["silos"]
+                    items = [f"Silo {row['Silo']}: {row['Capacidad']} kg" for row in silos]
+                else:
+                    program = self.brain_api["get_farm_program"](code)["program"]
+                    if program["program_type"] == "ENGORDE" and program["rows"]:
+                        stage = active_stage(program["rows"])
+                        row = next((item for item in program["rows"] if item["Etapa"] == stage), None)
+                        if row is None:
+                            raise OrderError("El programa no tiene datos de la etapa actual.")
+                        self.set_message(
+                            f"Granja {code}: etapa {stage}, pienso {row['Pienso']}. "
+                            f"Pendiente del previsto: {max(0, row['Prevista'] - row['Real'])} kg."
+                        )
+                        return
+                    items = [f"Silo {row['Silo']}: {row['Pienso']}" for row in program["rows"]]
+            summary = "; ".join(items[:6]) or "No hay datos disponibles."
+            suffix = f" Hay {len(items)} resultados en total." if len(items) > 6 else ""
+            self.set_message(summary + suffix)
+        except OrderError as error:
+            self.chatGPTResponse["ModelParms"]["Estado"] = state
+            self.set_message(str(error))
+        except (KeyError, ValueError, OSError):
+            self.set_message("No he podido consultar esos datos. Inténtalo de nuevo.")
+
+    @staticmethod
+    def kilos_by_feed(lines):
+        totals = defaultdict(float)
+        for line in lines:
+            totals[line["pienso"]] += line["kilos"]
+        return {code: round(quantity, 6) for code, quantity in totals.items()}
 
     @staticmethod
     def order_lines(order):
         return [
-            {"pienso": group["Pienso"], "kilos": float(line["Kilos"]), "silo": line["Silo"]}
+            {"pienso": group["Pienso"], "kilos": float(line["Kilos"].replace(",", ".")), "silo": line["Silo"]}
             for group in order["Lineas"] for line in group["LineasPienso"]
         ]
 

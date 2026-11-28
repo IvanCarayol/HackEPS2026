@@ -31,7 +31,7 @@ BOOT puede interrumpir la reproducción y abrir una nueva grabación.
 - Frase reconocida: una línea `Capri DTW` que termina en `ACTIVACION`,
   seguida de `Grabacion iniciada`. Una línea que termina en `descartada`
   indica que la frase grabada quedó fuera de los límites de ese perfil.
-- Envío del comando: `Capri: comando listo para Brain`,
+- Envío de una petición normal: `Capri: peticion enviada por el flujo de Brain`,
   `Enviando WAV bytes:` y `HTTP code: 200`. Comprueba también que
   `X-Reply-Text` corresponde a una respuesta del agente. En el inspector
   de ngrok, el turno reenviado por Brain aparece como `POST /agent`.
@@ -44,7 +44,8 @@ voces y ruido de granja requiere pruebas en el reloj.
 
 ## Órdenes locales de menú
 
-En **Ajustes → Entrenar comandos**, graba tres muestras de cada frase:
+En **Ajustes → Comandos locales**, toca **Entrenar pendientes** o elige
+una frase concreta para entrenarla o reentrenarla. Graba tres muestras de cada frase:
 **Abrir wifi**, **Abrir chat**, **Abrir calendario**, **Abrir pedidos** y
 **Abrir ajustes**. Cada perfil se guarda en la microSD al terminar sus tres
 muestras. Puedes cancelar el entrenamiento y usar los comandos ya guardados.
@@ -55,3 +56,22 @@ clara, el reloj abre la pantalla y el Monitor serie muestra
 `Capri: comando local:`. Para probar sin conexión, apaga la zona Wi-Fi y
 di **Abrir calendario** o **Abrir pedidos**. Una frase sin coincidencia
 clara sigue el flujo habitual de Brain.
+
+Si el reloj detecta una coincidencia local cercana o ambigua, pide que
+repitas el comando en vez de enviar ese audio. Al probar BOOT puedes
+grabar la orden sola, o decir **«Oye Capri»**, hacer una pausa breve y
+decir la orden en la misma grabación.
+
+### Gráficos de pedidos
+
+Puedes abrir los dos gráficos desde **Pedidos → Gráficos**. Para hacerlo
+por voz, entrena **«Gráfico de kilos»** y **«Gráfico de costes»** en
+**Ajustes → Comandos locales**. El botón **Entrenar pendientes** conserva
+los perfiles existentes y empieza por el primer comando que aún falta.
+
+Configura los importes en **Ajustes → Precios por kilo**. Los precios son
+estimaciones en EUR/kg y se guardan en el reloj. El gráfico rectangular distribuye los
+kilos confirmados por código de pienso y las barras multiplican esos kilos
+por el precio configurado. Los gráficos usan los pedidos guardados en el
+reloj. Un pedido antiguo sin desglose verificable aparece en el recuento
+de pedidos excluidos.

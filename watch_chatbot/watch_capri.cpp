@@ -49,6 +49,8 @@ constexpr MenuCommand MenuCommands[] = {
   {LocalVoiceMenu::Calendar, "Abrir calendario", {"/cmd-cal-a.bin", "/cmd-cal-b.bin"}},
   {LocalVoiceMenu::Orders, "Abrir pedidos", {"/cmd-order-a.bin", "/cmd-order-b.bin"}},
   {LocalVoiceMenu::Settings, "Abrir ajustes", {"/cmd-settings-a.bin", "/cmd-settings-b.bin"}},
+  {LocalVoiceMenu::KilosChart, "Grafico de kilos", {"/cmd-kilos-a.bin", "/cmd-kilos-b.bin"}},
+  {LocalVoiceMenu::CostChart, "Grafico de costes", {"/cmd-cost-a.bin", "/cmd-cost-b.bin"}},
 };
 constexpr int MenuCommandCount = sizeof(MenuCommands) / sizeof(MenuCommands[0]);
 struct StorageSlot {
@@ -59,6 +61,12 @@ StorageSlot wakeStorage;
 StorageSlot menuStorage[MenuCommandCount];
 float menuVariation[MenuCommandCount];
 int trainingMenu = -1;
+bool trainingOneMenu = false;
+
+int nextUntrainedMenu(int start) {
+  while (start < MenuCommandCount && menuStorage[start].slot >= 0) ++start;
+  return start;
+}
 SavedProfile diskProfile;
 Profile profile;
 Profile training;
@@ -278,14 +286,15 @@ void enrolUtterance() {
       return;
     }
     menuVariation[trainingMenu] = profileVariation(training);
-    if (++trainingMenu < MenuCommandCount) {
+    trainingMenu = trainingOneMenu ? MenuCommandCount : nextUntrainedMenu(trainingMenu + 1);
+    if (trainingMenu < MenuCommandCount) {
       trainingCount = 0;
       trainingPrompt();
       return;
     }
     trainingMenu = -1;
     enrolling = false;
-    setStatusMessage("Comandos locales listos", uiColorAccentPurple());
+    setStatusMessage(trainingOneMenu ? "Comando guardado" : "Comandos locales listos", uiColorAccentPurple());
     return;
   }
   enrolling = false;
@@ -395,6 +404,8 @@ void loadCapriProfile() {
           menuVariation[menu] = profileVariation(diskProfile.data);
         }
       }
+      USBSerial.printf("Capri: %s - %s\n", MenuCommands[menu].phrase,
+                       storage.slot >= 0 ? "perfil cargado desde SD" : "sin perfil valido");
     }
   }
   if (wakeStorage.slot >= 0) {
@@ -455,24 +466,48 @@ void toggleCapriListening(bool retrain) {
   setStatusMessage(armed ? "Oye Capri activado" : "Escucha Capri pausada", uiColorAccentPurple());
 }
 
-void trainLocalVoiceMenus() {
+int localVoiceMenuCount() {
+  return MenuCommandCount;
+}
+
+const char* localVoiceMenuName(int menu) {
+  return MenuCommands[menu].phrase;
+}
+
+bool localVoiceMenuTrained(int menu) {
+  return menuStorage[menu].slot >= 0;
+}
+
+void cancelLocalVoiceTraining() {
+  if (!enrolling || trainingMenu < 0) return;
+  enrolling = false;
+  trainingMenu = -1;
+  pauseCapriListening();
+}
+
+void trainLocalVoiceMenus(int menu) {
   if (enrolling) {
     toggleCapriListening(false);
     return;
   }
+  if (menu >= MenuCommandCount) return;
+  const int next = menu < 0 ? nextUntrainedMenu(0) : menu;
+  if (next == MenuCommandCount) {
+    setStatusMessage("Todos los comandos entrenados", uiColorAccentPurple());
+    return;
+  }
   pauseCapriListening();
-  trainingMenu = 0;
+  trainingOneMenu = menu >= 0;
+  trainingMenu = next;
   trainingCount = 0;
   enrollmentStarted = millis();
   enrolling = true;
   setStatusMessage("Preparando microfono Capri", uiColorAccentPurple());
 }
 
-LocalVoiceMenu recognizeLocalVoiceMenu() {
-  if (audioChannelCount < 1 || audioChannelCount > 2 ||
-      recordedPcmBytes > AUDIO_SAMPLE_RATE * audioChannelCount * sizeof(int16_t) * 4) {
-    return LocalVoiceMenu::None;
-  }
+LocalVoiceMenu recognizeLocalVoiceMenu(bool& repeat) {
+  repeat = false;
+  if (audioChannelCount < 1 || audioChannelCount > 2) return LocalVoiceMenu::None;
   bool trained = false;
   for (const auto& storage : menuStorage) trained |= storage.slot >= 0;
   if (!trained) return LocalVoiceMenu::None;
@@ -484,18 +519,41 @@ LocalVoiceMenu recognizeLocalVoiceMenu() {
   const size_t bytes = FrameSamples * audioChannelCount * sizeof(int16_t);
   float baseline = 45;
   int voicedEnd = 0;
+  int voicedFrames = 0;
+  int quietFrames = 0;
+  bool consumedWake = false;
+  constexpr int PhraseGapFrames = 27;  // About 430 ms at 16 kHz.
+  constexpr int MinVoicedFrames = 8;
   while (file.read(reinterpret_cast<uint8_t*>(input), bytes) == bytes) {
     const float left = energy(input, FrameSamples, audioChannelCount);
     const float right = audioChannelCount == 2 ? energy(input + 1, FrameSamples, 2) : 0;
     const float rms = fmaxf(left, right);
     const bool voiced = rms > fmaxf(85.0f, baseline * 2.8f);
-    if (!voiced && candidate.count == 0) {
+    if (!voiced && (candidate.count == 0 || quietFrames >= PhraseGapFrames)) {
       baseline = 0.98f * baseline + 0.02f * rms;
       continue;
     }
+    if (voiced && quietFrames >= PhraseGapFrames) {
+      candidate.count = voicedEnd;
+      if (voicedFrames >= MinVoicedFrames) {
+        if (consumedWake || !enrolled || !matchesProfile()) {
+          segmentTooLong = true;
+          break;
+        }
+        consumedWake = true;
+        USBSerial.println("Capri local: prefijo Oye Capri omitido");
+      }
+      candidate.count = 0;
+      voicedEnd = 0;
+      voicedFrames = 0;
+    }
+    quietFrames = voiced ? 0 : quietFrames + 1;
     if (candidate.count < MaxFrames) {
       candidate.frames[candidate.count++] = features(right > left ? 1 : 0, audioChannelCount);
-      if (voiced) voicedEnd = candidate.count;
+      if (voiced) {
+        voicedEnd = candidate.count;
+        ++voicedFrames;
+      }
     } else if (voiced) {
       segmentTooLong = true;
       break;
@@ -503,30 +561,46 @@ LocalVoiceMenu recognizeLocalVoiceMenu() {
   }
   file.close();
   candidate.count = voicedEnd;
+  const int evaluatedFrames = candidate.count;
   int winner = -1;
   float lowest = 10000, runnerUp = lowest;
-  bool withinLimits = false;
-  if (!segmentTooLong && candidate.count >= MinFrames) {
+  bool closeMatch = false;
+  if (!segmentTooLong && voicedFrames >= MinVoicedFrames && candidate.count >= MinFrames) {
     for (int menu = 0; menu < MenuCommandCount; ++menu) {
       const int slot = menuStorage[menu].slot;
       if (slot < 0 || !readProfileSlot(MenuCommands[menu].files[slot])) continue;
       float best, second;
       nearestSamples(diskProfile.data, best, second);
+      const float spread = menuVariation[menu];
+      const float limit = fminf(8.7f, fmaxf(5.5f, spread + 1.8f));
+      const float secondLimit = fminf(10.0f, fmaxf(7.0f, spread + 2.8f));
+      USBSerial.printf("Capri local: %s %.1f/%.1f (limites %.1f/%.1f)\n",
+                       MenuCommands[menu].phrase, best, second, limit, secondLimit);
+      if (best > limit || second > secondLimit) {
+        closeMatch |= best <= limit + 0.7f && second <= secondLimit + 1.0f;
+        continue;
+      }
       const float score = (best + second) / 2;
       if (score < lowest) {
         runnerUp = lowest;
         lowest = score;
         winner = menu;
-        const float spread = menuVariation[menu];
-        withinLimits = best <= fminf(8.0f, fmaxf(5.5f, spread + 1.5f)) &&
-                       second <= fminf(9.5f, fmaxf(7.0f, spread + 2.5f));
       } else if (score < runnerUp) {
         runnerUp = score;
       }
     }
   }
+  const bool invalidSegment = segmentTooLong;
+  const bool wakeOnly = !invalidSegment && winner < 0 && !closeMatch &&
+                        !consumedWake && enrolled && matchesProfile();
   resetSegment();
-  if (winner < 0 || !withinLimits || runnerUp - lowest < 1.5f) return LocalVoiceMenu::None;
+  if (winner < 0 || runnerUp - lowest < 1.5f) {
+    repeat = !invalidSegment && (winner >= 0 || closeMatch || wakeOnly);
+    USBSerial.printf("Capri local: %s (%d cuadros)%s\n",
+                     repeat ? "repetir comando" : "sin coincidencia", evaluatedFrames,
+                     invalidSegment ? ", varias frases o segmento largo" : "");
+    return LocalVoiceMenu::None;
+  }
   USBSerial.printf("Capri: comando local: %s (%.1f)\n", MenuCommands[winner].phrase, lowest);
   return MenuCommands[winner].menu;
 }
@@ -604,7 +678,7 @@ void serviceCapriCommand() {
   if (enoughVoice && ((commandLastVoice && now - commandLastVoice >= CommandSilenceMs) ||
                       elapsed >= CommandMaxMs)) {
     recordingCommand = false;
-    USBSerial.println("Capri: comando listo para Brain");
+    USBSerial.println("Capri: fin de captura del comando");
     stopRecordingAndUpload();
   } else if ((!enoughVoice && elapsed >= CommandWaitMs) || elapsed >= CommandMaxMs) {
     recordingCommand = false;

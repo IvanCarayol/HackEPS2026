@@ -34,7 +34,22 @@ def explicit_confirmation(text):
         "confirmo el pedido", "confirmo el recordatorio", "confirmo la alarma",
         "si crea el pedido", "si crea el recordatorio", "si crea la alarma",
         "si adelante", "si confirmo el pedido", "si confirmo el recordatorio",
+        "vale", "correcto", "todo correcto", "si hazlo", "de acuerdo hazlo",
+        "si registralo", "si confirmo la alarma",
     }
+
+
+def negative_confirmation(text):
+    return normalize(text) in {"no", "no confirmo", "aun no", "todavia no", "no es correcto"}
+
+
+def requested_agent(text):
+    words = normalize(text)
+    if re.match(r"^(?:por favor )?(?:avisame|recuerdame|pon(?:me)?(?: un| una)? (?:alarma|recordatorio)|(?:alarma|recordatorio) (?:para|en))\b", words):
+        return "Recordatorios"
+    if re.match(r"^(?:por favor )?(?:quiero pedir|quiero hacer un pedido|pide|pideme|haz un pedido)\b", words) and "pienso" in words.split():
+        return "PedidoPienso"
+    return None
 
 
 def is_exit(text, proposed_state, exit_state):
