@@ -12,9 +12,8 @@ constexpr int SettingToggleTop = 116;
 constexpr int SettingTrainTop = 222;
 constexpr int SettingCommandsTop = 316;
 constexpr int SettingRowHeight = 82;
-constexpr int MenuButtonWidth = 92;
+constexpr int MenuButtonWidth = 76;
 constexpr int MenuButtonHeight = 32;
-constexpr int MenuBatteryGap = 20;
 enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri, TrainCommands };
 bool homeTouchDown = false;
 int homeTile = -1;
@@ -24,7 +23,7 @@ int tileWidth() {
 }
 
 int menuButtonLeft() {
-  return (gfx->width() - BATTERY_WIDGET_WIDTH) / 2 + BATTERY_WIDGET_WIDTH + MenuBatteryGap;
+  return gfx->width() - uiHeaderLeftCenter() - MenuButtonWidth / 2;
 }
 
 int menuButtonTop() {

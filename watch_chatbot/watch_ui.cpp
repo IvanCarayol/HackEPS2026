@@ -537,15 +537,19 @@ int utf8SafePrefixLength(const String& value, int maxChars) {
   return index;
 }
 
+int uiHeaderLeftCenter() {
+  return gfx->width() * 3 / 8;
+}
+
 void drawBatteryIndicator() {
-  if (gfx == nullptr) {
+  if (gfx == nullptr || watchMemoryOpen()) {
     return;
   }
 
   useDefaultTextStyle();
 
   useDefaultTextStyle();
-  const int x = (gfx->width() - BATTERY_WIDGET_WIDTH) / 2;
+  const int x = uiHeaderLeftCenter() - BATTERY_WIDGET_WIDTH / 2;
   const int y = BATTERY_WIDGET_MARGIN;
 
   const uint16_t widgetColor = uiColorPanel();

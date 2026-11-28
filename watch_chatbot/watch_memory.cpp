@@ -23,7 +23,19 @@ int calendarDay = 0;
 constexpr int CalendarTop = 130;
 constexpr int CalendarCellHeight = 31;
 constexpr int CalendarMargin = 16;
+constexpr int OrderArrowWidth = 52;
+constexpr int OrderArrowOffset = 72;
+constexpr int OrderArrowHeight = 32;
+constexpr int OrderArrowBottomMargin = 22;
 String status;
+
+int orderArrowLeft(int direction) {
+  return gfx->width() / 2 + direction * OrderArrowOffset - OrderArrowWidth / 2;
+}
+
+int orderArrowTop() {
+  return gfx->height() - OrderArrowBottomMargin - OrderArrowHeight;
+}
 
 const char* section() {
   return reminders ? "reminders" : "orders";
@@ -156,6 +168,13 @@ void writeLabel(int x, int y, const String& value, uint16_t color, int maxChars)
 void button(int x, int y, int width, const String& label, uint16_t color) {
   fillUiRoundedPanel(x, y, width, 32, 8, uiColorPanel());
   writeLabel(x + 6, y + 8, label, color, (width - 12) / 12);
+}
+
+void drawOrderArrow(int direction, const char* label) {
+  const int x = orderArrowLeft(direction);
+  const int y = orderArrowTop();
+  fillUiRoundedPanel(x, y, OrderArrowWidth, OrderArrowHeight, 8, uiColorPanel());
+  writeLabel(x + (OrderArrowWidth - 12) / 2, y + 8, label, RGB565_WHITE, 1);
 }
 
 int reminderDate(JsonObjectConst row) {
@@ -314,9 +333,11 @@ void drawOrders() {
   for (int i = 0; i < 4 && i * chars < static_cast<int>(lines.length()); ++i) {
     writeLabel(18, 222 + 24 * i, lines.substring(i * chars), uiColorMutedText(), chars);
   }
-  button(8, height - 54, 51, "<", RGB565_WHITE);
-  button(width - 59, height - 54, 51, ">", RGB565_WHITE);
-  writeLabel(width / 2 - 26, height - 46, String(selected + 1) + "/" + String(rows.size()), RGB565_WHITE, 6);
+  drawOrderArrow(-1, "<");
+  drawOrderArrow(1, ">");
+  const String pageLabel = String(selected + 1) + "/" + String(rows.size());
+  writeLabel(width / 2 - static_cast<int>(pageLabel.length()) * 6,
+             orderArrowTop() + 8, pageLabel, RGB565_WHITE, 6);
 }
 
 void hideSelectedReminder() {
@@ -367,7 +388,10 @@ void renderWatchMemory() {
   const int height = gfx->height();
   gfx->fillScreen(uiColorBackground());
   drawUiHeader(48);
-  writeLabel(18, 16, reminders ? "Calendario" : "Pedidos", uiColorAccentPurple(), 19);
+  const String title = reminders ? "Calendario" : "Pedidos";
+  const int titleX = uiHeaderLeftCenter() - static_cast<int>(title.length()) * 6;
+  writeLabel(titleX, BATTERY_WIDGET_MARGIN + (BATTERY_WIDGET_HEIGHT - 16) / 2,
+             title, uiColorAccentPurple(), 19);
   drawHomeBackButton();
   if (reminders) drawCalendar();
   else drawOrders();
@@ -438,10 +462,12 @@ void serviceWatchMemory() {
       if (x > width - 60 && selected + 1 < count) ++selected;
       confirming = false;
     }
-  } else if (y >= height - 54 && y < height - 22) {
+  } else if (y >= orderArrowTop() && y < orderArrowTop() + OrderArrowHeight) {
     const int count = memory["orders"].as<JsonArrayConst>().size();
-    if (x < 60 && selected > 0) --selected;
-    if (x > width - 60 && selected + 1 < count) ++selected;
+    const int previous = orderArrowLeft(-1);
+    const int next = orderArrowLeft(1);
+    if (x >= previous && x < previous + OrderArrowWidth && selected > 0) --selected;
+    if (x >= next && x < next + OrderArrowWidth && selected + 1 < count) ++selected;
   }
   renderWatchMemory();
 }

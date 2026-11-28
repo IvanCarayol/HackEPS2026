@@ -1,5 +1,36 @@
 #include "watch_app.h"
 
+namespace {
+class WatchDisplay : public Arduino_CO5300 {
+ public:
+  using Arduino_CO5300::Arduino_CO5300;
+
+  void writeFillRectPreclipped(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) override {
+    // CO5300 address windows require even coordinates and dimensions.
+    const int16_t left = x & ~1;
+    const int16_t top = y & ~1;
+    const int16_t right = (x + w) & ~1;
+    const int16_t bottom = (y + h) & ~1;
+    Arduino_CO5300::writeFillRectPreclipped(
+      left, top, right > left ? right - left : 2, bottom > top ? bottom - top : 2, color
+    );
+  }
+
+  void writePixelPreclipped(int16_t x, int16_t y, uint16_t color) override {
+    writeFillRectPreclipped(x, y, 1, 1, color);
+  }
+
+  void drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color, uint16_t bg) override {
+    // Our opaque text uses the built-in font, whose cells have even dimensions.
+    if (color != bg) {
+      x &= ~1;
+      y &= ~1;
+    }
+    Arduino_CO5300::drawChar(x, y, c, color, bg);
+  }
+};
+}
+
 HWCDC USBSerial;
 I2SClass i2s;
 Preferences preferences;
@@ -9,7 +40,7 @@ Arduino_DataBus *displayBus = new Arduino_ESP32QSPI(
   LCD_SDIO2, LCD_SDIO3
 );
 
-Arduino_GFX *gfx = new Arduino_CO5300(
+Arduino_GFX *gfx = new WatchDisplay(
   displayBus, LCD_RESET,
   0, LCD_WIDTH, LCD_HEIGHT,
   22, 0, 0, 0
