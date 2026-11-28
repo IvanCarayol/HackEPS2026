@@ -21,13 +21,13 @@ Arduino_CO5300 *amoled = static_cast<Arduino_CO5300 *>(gfx);
 #endif
 
 #ifndef WATCH_DEVICE_ID
-#define WATCH_DEVICE_ID "ratonX"
+#define WATCH_DEVICE_ID "raton2"
 #endif
 #ifndef WATCH_WIFI_SSID
-#define WATCH_WIFI_SSID "HackEPSX"
+#define WATCH_WIFI_SSID ""
 #endif
 #ifndef WATCH_WIFI_PASS
-#define WATCH_WIFI_PASS "reto.vallcompanysX"
+#define WATCH_WIFI_PASS ""
 #endif
 
 const char *const DEVICE_ID = WATCH_DEVICE_ID;

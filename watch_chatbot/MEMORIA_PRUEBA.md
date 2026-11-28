@@ -57,8 +57,9 @@ conexión. El reloj sigue recibiendo las alarmas de Brain por su vía habitual.
    partición **Huge APP** si usas el perfil genérico y activa **USB CDC On Boot**
    para ver el monitor serie (115200 baudios). Al cargar una compilación nueva,
    el firmware toma la red Wi-Fi del archivo de configuración.
-   Conecta el reloj y toca **Memoria** en la cabecera. Sin el archivo local
-   de configuración, el botón queda oculto.
+   Conecta el reloj y toca **Memoria** en la cabecera. Una compilación sin
+   archivo local inicia como `raton2` y permite elegir la Wi-Fi desde el reloj.
+   El botón **Memoria** aparece al compilar con el archivo local.
 4. Confirma un pedido de prueba y crea un aviso. Comprueba que aparecen en
    las dos pestañas, reinicia el reloj sin Wi-Fi y revisa la copia local.
    Reconecta el reloj, borra el aviso y comprueba que ya no se dispara.
