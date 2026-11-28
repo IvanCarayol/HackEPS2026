@@ -38,9 +38,28 @@ struct SavedProfile {
 };
 
 constexpr const char* ProfileFiles[] = {"/capri-a.bin", "/capri-b.bin"};
+struct MenuCommand {
+  LocalVoiceMenu menu;
+  const char* phrase;
+  const char* files[2];
+};
+constexpr MenuCommand MenuCommands[] = {
+  {LocalVoiceMenu::Wifi, "Abrir wifi", {"/cmd-wifi-a.bin", "/cmd-wifi-b.bin"}},
+  {LocalVoiceMenu::Chat, "Abrir chat", {"/cmd-chat-a.bin", "/cmd-chat-b.bin"}},
+  {LocalVoiceMenu::Calendar, "Abrir calendario", {"/cmd-cal-a.bin", "/cmd-cal-b.bin"}},
+  {LocalVoiceMenu::Orders, "Abrir pedidos", {"/cmd-order-a.bin", "/cmd-order-b.bin"}},
+  {LocalVoiceMenu::Settings, "Abrir ajustes", {"/cmd-settings-a.bin", "/cmd-settings-b.bin"}},
+};
+constexpr int MenuCommandCount = sizeof(MenuCommands) / sizeof(MenuCommands[0]);
+struct StorageSlot {
+  int slot = -1;
+  uint32_t revision = 0;
+};
+StorageSlot wakeStorage;
+StorageSlot menuStorage[MenuCommandCount];
+float menuVariation[MenuCommandCount];
+int trainingMenu = -1;
 SavedProfile diskProfile;
-int savedSlot = -1;
-uint32_t savedRevision = 0;
 Profile profile;
 Profile training;
 Utterance candidate;
@@ -192,8 +211,8 @@ uint32_t profileChecksum(const SavedProfile& saved) {
   return (checksum ^ saved.enabled) * 16777619U;
 }
 
-bool readProfileSlot(int slot) {
-  File file = SD_MMC.open(ProfileFiles[slot], FILE_READ);
+bool readProfileSlot(const char* path) {
+  File file = SD_MMC.open(path, FILE_READ);
   if (!file) return false;
   const bool complete = file.size() == sizeof(diskProfile) &&
                         file.read(reinterpret_cast<uint8_t*>(&diskProfile), sizeof(diskProfile)) == sizeof(diskProfile);
@@ -202,41 +221,45 @@ bool readProfileSlot(int slot) {
          validProfile(diskProfile.data) && diskProfile.checksum == profileChecksum(diskProfile);
 }
 
-bool saveProfile(const Profile& data, bool enabled) {
+bool saveProfile(const Profile& data, bool enabled, int menu = -1) {
   if (!initSdCard()) return false;
-  const int next = savedSlot == 0 ? 1 : 0;
-  const uint32_t revision = savedRevision + 1;
+  auto& storage = menu < 0 ? wakeStorage : menuStorage[menu];
+  const int next = storage.slot == 0 ? 1 : 0;
+  const uint32_t revision = storage.revision + 1;
+  const char* path = menu < 0 ? ProfileFiles[next] : MenuCommands[menu].files[next];
   diskProfile.revision = revision;
   diskProfile.data = data;
   diskProfile.enabled = enabled;
   diskProfile.checksum = profileChecksum(diskProfile);
-  File file = SD_MMC.open(ProfileFiles[next], FILE_WRITE);
+  File file = SD_MMC.open(path, FILE_WRITE);
   if (!file) return false;
   const size_t written = file.write(reinterpret_cast<const uint8_t*>(&diskProfile), sizeof(diskProfile));
   file.flush();
   file.close();
-  if (written != sizeof(diskProfile) || !readProfileSlot(next) || diskProfile.revision != revision) return false;
-  savedSlot = next;
-  savedRevision = revision;
-  USBSerial.printf("Capri: perfil guardado en SD (revision %lu)\n", static_cast<unsigned long>(revision));
+  if (written != sizeof(diskProfile) || !readProfileSlot(path) || diskProfile.revision != revision) return false;
+  storage.slot = next;
+  storage.revision = revision;
+  if (menu < 0) USBSerial.printf("Capri: perfil guardado en SD (revision %lu)\n", static_cast<unsigned long>(revision));
+  else USBSerial.printf("Capri: comando local guardado: %s\n", MenuCommands[menu].phrase);
   return true;
 }
 
-float profileVariation() {
-  const float a = distance(profile.samples[0], profile.samples[1]);
-  const float b = distance(profile.samples[0], profile.samples[2]);
-  const float c = distance(profile.samples[1], profile.samples[2]);
+float profileVariation(const Profile& data) {
+  const float a = distance(data.samples[0], data.samples[1]);
+  const float b = distance(data.samples[0], data.samples[2]);
+  const float c = distance(data.samples[1], data.samples[2]);
   return fmaxf(fminf(a, b), fminf(fmaxf(a, b), c));
 }
 
 void trainingPrompt() {
   markUserInteraction();
-  setStatusMessage("Di Oye Capri (" + String(trainingCount + 1) + "/3)", uiColorAccentBlue());
+  const char* phrase = trainingMenu < 0 ? "Oye Capri" : MenuCommands[trainingMenu].phrase;
+  setStatusMessage("Di " + String(phrase) + " (" + String(trainingCount + 1) + "/3)", uiColorAccentBlue());
 }
 
 void enrolUtterance() {
   if (trainingCount > 0 && distance(candidate, training.samples[0]) > 15.0f) {
-    setStatusMessage("Repite Oye Capri (" + String(trainingCount + 1) + "/3)", RGB565_YELLOW);
+    setStatusMessage("Repite la misma frase (" + String(trainingCount + 1) + "/3)", RGB565_YELLOW);
     return;
   }
   training.samples[trainingCount++] = candidate;
@@ -248,6 +271,23 @@ void enrolUtterance() {
   }
 
   training.version = ProfileVersion;
+  if (trainingMenu >= 0) {
+    if (!saveProfile(training, true, trainingMenu)) {
+      enrolling = false;
+      setStatusMessage("Capri: revisa la tarjeta SD", RGB565_RED);
+      return;
+    }
+    menuVariation[trainingMenu] = profileVariation(training);
+    if (++trainingMenu < MenuCommandCount) {
+      trainingCount = 0;
+      trainingPrompt();
+      return;
+    }
+    trainingMenu = -1;
+    enrolling = false;
+    setStatusMessage("Comandos locales listos", uiColorAccentBlue());
+    return;
+  }
   enrolling = false;
   if (!saveProfile(training, true)) {
     USBSerial.println("Capri: error escribiendo o verificando perfil en SD");
@@ -255,16 +295,15 @@ void enrolUtterance() {
     return;
   }
   profile = training;
-  variation = profileVariation();
+  variation = profileVariation(profile);
   enrolled = true;
   armed = true;
   setStatusMessage("Oye Capri activado", uiColorAccentBlue());
 }
 
-bool matchesProfile() {
-  float best = 10000;
-  float second = best;
-  for (const auto& sample : profile.samples) {
+void nearestSamples(const Profile& data, float& best, float& second) {
+  best = second = 10000;
+  for (const auto& sample : data.samples) {
     const float score = distance(candidate, sample);
     if (score < best) {
       second = best;
@@ -273,6 +312,11 @@ bool matchesProfile() {
       second = score;
     }
   }
+}
+
+bool matchesProfile() {
+  float best, second;
+  nearestSamples(profile, best, second);
   const float bestLimit = fminf(10.5f, fmaxf(BestMatchThreshold, variation + 2.0f));
   const float secondLimit = fminf(12.0f, fmaxf(SecondMatchThreshold, variation + 3.0f));
   const bool detected = best <= bestLimit && second <= secondLimit;
@@ -335,17 +379,27 @@ void collectFrame(int channel, int stride, float rms) {
 void loadCapriProfile() {
   if (initSdCard()) {
     for (int slot = 0; slot < 2; ++slot) {
-      if (readProfileSlot(slot) && diskProfile.revision > savedRevision) {
-        savedSlot = slot;
-        savedRevision = diskProfile.revision;
+      if (readProfileSlot(ProfileFiles[slot]) && diskProfile.revision > wakeStorage.revision) {
+        wakeStorage.slot = slot;
+        wakeStorage.revision = diskProfile.revision;
         profile = diskProfile.data;
         armed = diskProfile.enabled;
       }
     }
+    for (int menu = 0; menu < MenuCommandCount; ++menu) {
+      auto& storage = menuStorage[menu];
+      for (int slot = 0; slot < 2; ++slot) {
+        if (readProfileSlot(MenuCommands[menu].files[slot]) && diskProfile.revision > storage.revision) {
+          storage.slot = slot;
+          storage.revision = diskProfile.revision;
+          menuVariation[menu] = profileVariation(diskProfile.data);
+        }
+      }
+    }
   }
-  if (savedSlot >= 0) {
+  if (wakeStorage.slot >= 0) {
     enrolled = true;
-    variation = profileVariation();
+    variation = profileVariation(profile);
     USBSerial.println("Capri: perfil cargado desde SD");
     return;
   }
@@ -357,7 +411,7 @@ void loadCapriProfile() {
   armed = enrolled && store.getBool("enabled", false);
   store.end();
   if (enrolled) {
-    variation = profileVariation();
+    variation = profileVariation(profile);
     saveProfile(profile, armed);
   }
 }
@@ -384,6 +438,7 @@ void toggleCapriListening(bool retrain) {
   if (!enrolled || retrain) {
     pauseCapriListening();
     trainingCount = 0;
+    trainingMenu = -1;
     enrollmentStarted = millis();
     enrolling = true;
     setStatusMessage("Preparando microfono Capri", uiColorAccentBlue());
@@ -398,6 +453,82 @@ void toggleCapriListening(bool retrain) {
   }
   if (!armed) pauseCapriListening();
   setStatusMessage(armed ? "Oye Capri activado" : "Escucha Capri pausada", uiColorAccentBlue());
+}
+
+void trainLocalVoiceMenus() {
+  if (enrolling) {
+    toggleCapriListening(false);
+    return;
+  }
+  pauseCapriListening();
+  trainingMenu = 0;
+  trainingCount = 0;
+  enrollmentStarted = millis();
+  enrolling = true;
+  setStatusMessage("Preparando microfono Capri", uiColorAccentBlue());
+}
+
+LocalVoiceMenu recognizeLocalVoiceMenu() {
+  if (audioChannelCount < 1 || audioChannelCount > 2 ||
+      recordedPcmBytes > AUDIO_SAMPLE_RATE * audioChannelCount * sizeof(int16_t) * 4) {
+    return LocalVoiceMenu::None;
+  }
+  bool trained = false;
+  for (const auto& storage : menuStorage) trained |= storage.slot >= 0;
+  if (!trained) return LocalVoiceMenu::None;
+
+  File file = SD_MMC.open(RECORDING_FILE_PATH, FILE_READ);
+  if (!file || !file.seek(WAV_HEADER_SIZE)) return LocalVoiceMenu::None;
+  prepareTables();
+  resetSegment();
+  const size_t bytes = FrameSamples * audioChannelCount * sizeof(int16_t);
+  float baseline = 45;
+  int voicedEnd = 0;
+  while (file.read(reinterpret_cast<uint8_t*>(input), bytes) == bytes) {
+    const float left = energy(input, FrameSamples, audioChannelCount);
+    const float right = audioChannelCount == 2 ? energy(input + 1, FrameSamples, 2) : 0;
+    const float rms = fmaxf(left, right);
+    const bool voiced = rms > fmaxf(85.0f, baseline * 2.8f);
+    if (!voiced && candidate.count == 0) {
+      baseline = 0.98f * baseline + 0.02f * rms;
+      continue;
+    }
+    if (candidate.count < MaxFrames) {
+      candidate.frames[candidate.count++] = features(right > left ? 1 : 0, audioChannelCount);
+      if (voiced) voicedEnd = candidate.count;
+    } else if (voiced) {
+      segmentTooLong = true;
+      break;
+    }
+  }
+  file.close();
+  candidate.count = voicedEnd;
+  int winner = -1;
+  float lowest = 10000, runnerUp = lowest;
+  bool withinLimits = false;
+  if (!segmentTooLong && candidate.count >= MinFrames) {
+    for (int menu = 0; menu < MenuCommandCount; ++menu) {
+      const int slot = menuStorage[menu].slot;
+      if (slot < 0 || !readProfileSlot(MenuCommands[menu].files[slot])) continue;
+      float best, second;
+      nearestSamples(diskProfile.data, best, second);
+      const float score = (best + second) / 2;
+      if (score < lowest) {
+        runnerUp = lowest;
+        lowest = score;
+        winner = menu;
+        const float spread = menuVariation[menu];
+        withinLimits = best <= fminf(8.0f, fmaxf(5.5f, spread + 1.5f)) &&
+                       second <= fminf(9.5f, fmaxf(7.0f, spread + 2.5f));
+      } else if (score < runnerUp) {
+        runnerUp = score;
+      }
+    }
+  }
+  resetSegment();
+  if (winner < 0 || !withinLimits || runnerUp - lowest < 1.5f) return LocalVoiceMenu::None;
+  USBSerial.printf("Capri: comando local: %s (%.1f)\n", MenuCommands[winner].phrase, lowest);
+  return MenuCommands[winner].menu;
 }
 
 void serviceCapriListening() {

@@ -10,8 +10,9 @@ constexpr int SettingsTop = 375;
 constexpr int SettingsHeight = 40;
 constexpr int SettingToggleTop = 116;
 constexpr int SettingTrainTop = 222;
+constexpr int SettingCommandsTop = 316;
 constexpr int SettingRowHeight = 82;
-enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri };
+enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri, TrainCommands };
 bool homeTouchDown = false;
 int homeTile = -1;
 
@@ -34,6 +35,7 @@ int tileAt(int x, int y) {
     if (x < TileMargin || x >= gfx->width() - TileMargin) return NoControl;
     if (y >= SettingToggleTop && y < SettingToggleTop + SettingRowHeight) return ToggleCapri;
     if (y >= SettingTrainTop && y < SettingTrainTop + SettingRowHeight) return TrainCapri;
+    if (y >= SettingCommandsTop && y < SettingCommandsTop + SettingRowHeight) return TrainCommands;
     return NoControl;
   }
   for (int i = 0; i < 4; ++i) {
@@ -88,8 +90,10 @@ void renderSettingsScreen() {
 
   gfx->fillRoundRect(TileMargin, SettingTrainTop, width, SettingRowHeight, 12, uiColorPanel());
   printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 30, width, 2, uiColorAccentPink());
+  gfx->fillRoundRect(TileMargin, SettingCommandsTop, width, SettingRowHeight, 12, uiColorPanel());
+  printCentered("Entrenar comandos", TileMargin, SettingCommandsTop + 30, width, 2, uiColorAccentPink());
   if (!statusText.isEmpty()) {
-    printCentered(statusText.substring(0, width / 12), TileMargin, 335, width, 2, statusColor);
+    printCentered(statusText.substring(0, width / 12), TileMargin, 428, width, 2, statusColor);
   }
 }
 
@@ -113,6 +117,32 @@ void showHomeMenu() {
   renderCurrentUi();
 }
 
+void openLocalVoiceMenu(LocalVoiceMenu menu) {
+  closeWatchMemory();
+  statusText = "";
+  switch (menu) {
+    case LocalVoiceMenu::Wifi:
+      startWiFiSelection();
+      break;
+    case LocalVoiceMenu::Chat:
+      uiMode = UI_MODE_CHAT;
+      showIdlePrompt();
+      break;
+    case LocalVoiceMenu::Calendar:
+    case LocalVoiceMenu::Orders:
+      uiMode = UI_MODE_HOME;
+      openWatchMemory(menu == LocalVoiceMenu::Calendar);
+      break;
+    case LocalVoiceMenu::Settings:
+      pauseCapriListening();
+      uiMode = UI_MODE_SETTINGS;
+      renderCurrentUi();
+      break;
+    case LocalVoiceMenu::None:
+      break;
+  }
+}
+
 void handleHomeTouch() {
   const uint32_t now = millis();
   if (now - lastTouchPollMs < TOUCH_POLL_MS) return;
@@ -133,23 +163,19 @@ void handleHomeTouch() {
   homeTouchDown = false;
   switch (homeTile) {
     case Wifi:
-      startWiFiSelection();
+      openLocalVoiceMenu(LocalVoiceMenu::Wifi);
       break;
     case Chat:
-      uiMode = UI_MODE_CHAT;
-      showIdlePrompt();
+      openLocalVoiceMenu(LocalVoiceMenu::Chat);
       break;
     case Calendar:
-      openWatchMemory(true);
+      openLocalVoiceMenu(LocalVoiceMenu::Calendar);
       break;
     case Orders:
-      openWatchMemory(false);
+      openLocalVoiceMenu(LocalVoiceMenu::Orders);
       break;
     case Settings:
-      pauseCapriListening();
-      uiMode = UI_MODE_SETTINGS;
-      statusText = "";
-      renderCurrentUi();
+      openLocalVoiceMenu(LocalVoiceMenu::Settings);
       break;
     case Back:
       showHomeMenu();
@@ -159,6 +185,9 @@ void handleHomeTouch() {
       break;
     case TrainCapri:
       toggleCapriListening(true);
+      break;
+    case TrainCommands:
+      trainLocalVoiceMenus();
       break;
   }
 }

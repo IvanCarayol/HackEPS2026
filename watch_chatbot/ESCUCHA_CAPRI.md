@@ -41,3 +41,17 @@ BOOT puede interrumpir la reproducción y abrir una nueva grabación.
 La escucha es opcional y consume batería cuando queda activada, incluida la
 espera con la pantalla apagada. El umbral es inicial y su fiabilidad con otras
 voces y ruido de granja requiere pruebas en el reloj.
+
+## Órdenes locales de menú
+
+En **Ajustes → Entrenar comandos**, graba tres muestras de cada frase:
+**Abrir wifi**, **Abrir chat**, **Abrir calendario**, **Abrir pedidos** y
+**Abrir ajustes**. Cada perfil se guarda en la microSD al terminar sus tres
+muestras. Puedes cancelar el entrenamiento y usar los comandos ya guardados.
+
+Tras decir «Oye Capri», espera a que empiece la grabación y di una de las
+frases. También puedes grabarla y terminarla con BOOT. Si hay una coincidencia
+clara, el reloj abre la pantalla y el Monitor serie muestra
+`Capri: comando local:`. Para probar sin conexión, apaga la zona Wi-Fi y
+di **Abrir calendario** o **Abrir pedidos**. Una frase sin coincidencia
+clara sigue el flujo habitual de Brain.

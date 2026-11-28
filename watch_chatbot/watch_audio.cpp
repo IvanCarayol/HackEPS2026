@@ -1237,6 +1237,16 @@ void stopRecordingAndUpload() {
     return;
   }
 
+  const LocalVoiceMenu localMenu = recognizeLocalVoiceMenu();
+  if (localMenu != LocalVoiceMenu::None) {
+    SD_MMC.remove(RECORDING_FILE_PATH);
+    resetRecordingBuffer();
+    appState = STATE_IDLE;
+    shutdownAudioForIdle();
+    openLocalVoiceMenu(localMenu);
+    return;
+  }
+
   if (PLAY_AUDIO_PREVIEW_BEFORE_UPLOAD) {
     playRecordedAudioPreview();
   }

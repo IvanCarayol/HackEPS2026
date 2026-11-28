@@ -155,6 +155,8 @@ enum UiMode {
   UI_MODE_WIFI_PASSWORD,
 };
 
+enum class LocalVoiceMenu { None, Wifi, Chat, Calendar, Orders, Settings };
+
 enum AudioInputCodec {
   AUDIO_INPUT_CODEC_NONE,
   AUDIO_INPUT_CODEC_ES7210,
@@ -377,6 +379,9 @@ void drawHomeBackButton();
 void loadCapriProfile();
 const char* capriSettingState();
 void toggleCapriListening(bool retrain);
+void trainLocalVoiceMenus();
+LocalVoiceMenu recognizeLocalVoiceMenu();
+void openLocalVoiceMenu(LocalVoiceMenu menu);
 void pauseCapriListening();
 void serviceCapriListening();
 void resetCapriCommand();
