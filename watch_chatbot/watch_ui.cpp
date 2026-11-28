@@ -1,25 +1,26 @@
 #include "watch_app.h"
+#include "FreeSansBold10pt7b.h"
 
 uint16_t uiColorBackground() {
-  return gfx->color565(10, 12, 25);
+  return gfx->color565(9, 20, 23);
 }
 
 uint16_t uiColorHeader() {
-  return gfx->color565(25, 21, 48);
+  return gfx->color565(17, 34, 39);
 }
 
 uint16_t uiColorPanel() {
-  return gfx->color565(39, 33, 68);
+  return gfx->color565(25, 48, 52);
 }
 
 uint16_t uiColorUserBubble() {
   // These are preblended with the dark chat background to simulate a softer,
   // translucent surface on a display without alpha blending.
-  return gfx->color565(82, 48, 153);
+  return gfx->color565(44, 65, 91);
 }
 
 uint16_t uiColorReplyBubble() {
-  return gfx->color565(15, 83, 78);
+  return gfx->color565(28, 66, 59);
 }
 
 uint16_t uiColorBubbleShadow() {
@@ -27,15 +28,15 @@ uint16_t uiColorBubbleShadow() {
 }
 
 uint16_t uiColorAccentBlue() {
-  return gfx->color565(97, 240, 203);
+  return gfx->color565(155, 235, 205);
 }
 
 uint16_t uiColorAccentPink() {
-  return gfx->color565(208, 154, 255);
+  return gfx->color565(190, 211, 255);
 }
 
 uint16_t uiColorMutedText() {
-  return gfx->color565(208, 199, 231);
+  return gfx->color565(209, 224, 223);
 }
 
 void drawChatBackdrop() {
@@ -479,8 +480,6 @@ void drawBatteryIndicator() {
   if (gfx == nullptr) {
     return;
   }
-
-  useDefaultTextStyle();
 
   useDefaultTextStyle();
   const int x = (gfx->width() - BATTERY_WIDGET_WIDTH) / 2;
@@ -965,11 +964,45 @@ void clampChatScrollOffset() {
   }
 }
 
+namespace {
+enum class VisualPage { Menu, Feed, Reminders, Chat };
+const VisualPage menuPages[] = {VisualPage::Feed, VisualPage::Reminders, VisualPage::Chat};
+const char* const menuLabels[] = {"Pedir pienso", "Recordatorios", "Historial"};
+constexpr int menuCount = sizeof(menuPages) / sizeof(menuPages[0]);
+constexpr int menuSpacing = 76;
+constexpr uint32_t menuAnimationMs = 180;
+VisualPage visualPage = VisualPage::Menu;
+int menuSelection = 0;
+int menuDirection = 0;
+uint32_t menuAnimationStarted = 0;
+uint32_t menuLastFrame = 0;
+int lastMenuOffset = 0;
+bool visualTouchPending = false;
+bool visualTouchSwiped = false;
+
+bool showWorkflowStage() {
+  return statusText.startsWith("Grabando") || statusText.startsWith("Enviando") ||
+         statusText.startsWith("Audio enviado") || statusText.startsWith("Reproduciendo") ||
+         statusColor == RGB565_RED;
+}
+}  // namespace
+
 void scrollChatHistoryPage() {
   scrollChatBy(CHAT_SCROLL_STEP_PX);
 }
 
 void scrollChatBy(int delta) {
+  visualTouchSwiped = true;
+  if (visualPage != VisualPage::Chat) {
+    if (visualPage == VisualPage::Menu && !showWorkflowStage() && menuDirection == 0) {
+      menuDirection = delta > 0 ? -1 : 1;
+      menuSelection = (menuSelection + menuDirection + menuCount) % menuCount;
+      menuAnimationStarted = millis();
+      menuLastFrame = menuAnimationStarted;
+      lastMenuOffset = menuDirection * menuSpacing;
+    }
+    return;
+  }
   if (chatHistoryCount <= 0) {
     setStatusMessage("No hay historial", RGB565_YELLOW);
     return;
@@ -997,10 +1030,12 @@ void scrollChatBy(int delta) {
   }
 }
 
-// Draw text within a single UI lane using the same glyph width as printUiText().
-static void drawUiLabel(const String& text, int x, int y, int width, uint16_t color) {
+// The default bitmap glyph advances six pixels per scale unit.
+static void drawUiLabel(const String& text, int x, int y, int width, uint16_t color, int size = 2) {
   useUiTextStyle(color);
-  const int maxChars = width / 12;
+  gfx->setTextSize(size);
+  uiNativeTextSize = size;
+  const int maxChars = width / (6 * size);
   if (maxChars < 3) {
     return;
   }
@@ -1014,21 +1049,95 @@ static void drawUiLabel(const String& text, int x, int y, int width, uint16_t co
 
 static void drawChatHeader() {
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
-  drawUiLabel("VallChat", 16, 15, 108, uiColorAccentPink());
+  drawUiLabel(visualPage == VisualPage::Menu && !showWorkflowStage() ? "VallChat" : "< Menú",
+              16, 15, 120, uiColorAccentPink());
   drawBatteryIndicator();
   drawUiLabel(currentSpainTimeText(), gfx->width() - 90, 15, 78, RGB565_WHITE);
-  gfx->fillRect(0, CHAT_AREA_TOP - 2, gfx->width(), 2, uiColorPanel());
 }
 
-static void drawEmptyChat() {
-  const int x = 24;
-  const int y = CHAT_AREA_TOP + 44;
-  const int w = gfx->width() - 2 * x;
-  gfx->fillRoundRect(x, y, w, 132, 16, uiColorPanel());
-  gfx->fillCircle(x + 26, y + 26, 8, uiColorAccentBlue());
-  drawUiLabel("Asistente de granja", x + 46, y + 19, w - 58, RGB565_WHITE);
-  drawUiLabel("Pide pienso por voz", x + 18, y + 60, w - 36, uiColorAccentBlue());
-  drawUiLabel("o programa una alarma.", x + 18, y + 86, w - 36, uiColorMutedText());
+static void drawLabelLines(const String& text, int x, int y, int width,
+                           uint16_t color, int size) {
+  String lines[3];
+  const int count = splitTextIntoLines(text, lines, 3, width / (size * 6));
+  for (int i = 0; i < count; ++i) {
+    drawUiLabel(lines[i], x, y + i * (size * 10), width, color, size);
+  }
+}
+
+static void drawMenuWheel(int offset) {
+  const int centerY = gfx->height() / 2;
+  const int centerX = gfx->width() / 2;
+  constexpr int wheelRadius = menuSpacing * 3 / 2 + 26;
+  gfx->fillRect(0, centerY - wheelRadius, gfx->width(), wheelRadius * 2, uiColorBackground());
+  for (int row = -2; row <= 2; ++row) {
+    const int position = row * menuSpacing + offset;
+    const int distance = abs(position);
+    if (distance > (menuSpacing * 3) / 2) {
+      continue;
+    }
+    const int index = (menuSelection + row + menuCount) % menuCount;
+    const int inset = 16 + distance * distance / 320;
+    const int y = centerY + position - 26;
+    const int width = gfx->width() - 2 * inset;
+    const bool centered = distance < menuSpacing / 2;
+    const uint16_t color = centered ? uiColorAccentBlue() : uiColorPanel();
+    const uint16_t ink = centered ? uiColorBackground() : uiColorMutedText();
+    gfx->fillRoundRect(inset, y, width, 52, 24, color);
+    gfx->setFont(&FreeSansBold10pt7b);
+    gfx->setTextSize(centered ? 2 : 1);
+    gfx->setTextWrap(false);
+    gfx->setTextColor(ink);
+    int16_t textX, textY;
+    uint16_t textWidth, textHeight;
+    gfx->getTextBounds(menuLabels[index], 0, 0, &textX, &textY, &textWidth, &textHeight);
+    gfx->setCursor(centerX - textWidth / 2 - textX, y + (52 - textHeight) / 2 - textY);
+    gfx->print(menuLabels[index]);
+  }
+}
+
+static void drawVisualCard(const String& title, const String& detail, uint16_t accent) {
+  const int width = gfx->width() - 40;
+  const int y = CHAT_AREA_TOP + 42;
+  gfx->fillRoundRect(20, y, width, 224, 22, uiColorPanel());
+  gfx->fillRoundRect(38, y + 20, 48, 7, 3, accent);
+  drawLabelLines(title, 38, y + 44, width - 36, accent, 4);
+  drawLabelLines(detail, 38, y + 130, width - 36, RGB565_WHITE, 3);
+}
+
+static void drawVisualFooter(const String& first, const String& second, bool button = false) {
+  const int y = gfx->height() - 92;
+  const int width = gfx->width() - 40;
+  if (button) {
+    gfx->fillRoundRect(20, y, width, 72, 22, uiColorAccentBlue());
+  }
+  drawUiLabel(first, 36, y + 12, width - 32,
+              button ? uiColorBackground() : RGB565_WHITE, 3);
+  drawUiLabel(second, 36, y + 44, width - 32,
+              button ? uiColorBackground() : uiColorMutedText());
+}
+
+static void drawWorkflow() {
+  if (statusText.startsWith("Grabando")) {
+    drawVisualCard("Escuchando", "Habla ahora cerca del reloj.", gfx->color565(255, 184, 194));
+    drawVisualFooter("BOOT enviar", "PWR cancelar");
+  } else if (statusText.startsWith("Enviando") || statusText.startsWith("Audio enviado")) {
+    drawVisualCard("Enviando", "Esperando la respuesta del asistente.", gfx->color565(255, 219, 158));
+  } else if (statusText.startsWith("Reproduciendo")) {
+    drawVisualCard("Respuesta", "Escucha la respuesta del asistente.", uiColorAccentBlue());
+    drawVisualFooter("PWR detener", "El texto queda en el historial");
+  } else {
+    drawVisualCard("Revisa el envío", statusText, gfx->color565(255, 184, 194));
+    drawVisualFooter("BOOT reintentar", "Toca Menú para volver");
+  }
+}
+
+static void drawTaskPrompt() {
+  const bool feed = visualPage == VisualPage::Feed;
+  drawVisualCard(feed ? "Pedir pienso" : "Recordatorios",
+                 feed ? "Di que quieres pedir pienso y para qu\xC3\xA9 granja."
+                      : "Pide una alarma e indica la fecha y la hora.",
+                 feed ? uiColorAccentBlue() : uiColorAccentPink());
+  drawVisualFooter("Hablar", "Toca aquí o pulsa BOOT", true);
 }
 
 void drawStatusBar() {
@@ -1082,18 +1191,18 @@ void drawReminderOverlay() {
   const int overlayHeight = headerHeight + contentHeight + footerHeight + (hasSchedule ? 20 : 0) + 28;
   const int overlayX = overlayMargin;
   const int overlayY = (gfx->height() - overlayHeight) / 2;
-  const uint16_t panelColor = gfx->color565(57, 32, 38);
-  const uint16_t accentColor = gfx->color565(255, 210, 70);
+  const uint16_t panelColor = gfx->color565(52, 44, 34);
+  const uint16_t accentColor = gfx->color565(255, 218, 157);
   const uint16_t titleColor = gfx->color565(255, 238, 170);
   const uint16_t scheduleColor = gfx->color565(255, 192, 137);
   const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
 
   gfx->fillRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
   gfx->drawRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, accentColor);
-  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(104, 55, 47));
+  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(95, 73, 47));
   gfx->fillCircle(overlayX + 26, overlayY + 22, 5, accentColor);
 
-  useUiTextStyle(titleColor, gfx->color565(104, 55, 47));
+  useUiTextStyle(titleColor, gfx->color565(95, 73, 47));
   gfx->setCursor(overlayX + 40, overlayY + 26);
   printUiText("Recordatorio");
 
@@ -1119,8 +1228,52 @@ void drawReminderOverlay() {
 }
 
 void updateIdleClockDisplay() {
-  if (screenLocked || appState != STATE_IDLE || statusText.length() > 0) {
+  if (screenLocked || appState != STATE_IDLE || reminderOverlay.visible) {
+    visualTouchPending = false;
+    visualTouchSwiped = true;
     return;
+  }
+
+  if (touchPressStartedMs != 0) {
+    visualTouchPending = visualTouchPending || touchDown;
+  } else {
+    const bool tapped = visualTouchPending && !visualTouchSwiped;
+    visualTouchPending = false;
+    visualTouchSwiped = false;
+    if (tapped) {
+      const int x = touchPressStartX;
+      const int y = touchPressStartY;
+      if ((visualPage != VisualPage::Menu || showWorkflowStage()) && x < 136 && y < CHAT_AREA_TOP) {
+        visualPage = VisualPage::Menu;
+        showIdlePrompt();
+      } else if (!showWorkflowStage() && visualPage == VisualPage::Menu &&
+                 menuDirection == 0 && abs(y - gfx->height() / 2) <= 26 &&
+                 x >= 16 && x < gfx->width() - 16) {
+        visualPage = menuPages[menuSelection];
+        showIdlePrompt();
+      } else if (!showWorkflowStage() &&
+                 (visualPage == VisualPage::Feed || visualPage == VisualPage::Reminders) &&
+                 x >= 20 && x < gfx->width() - 20 &&
+                 y >= gfx->height() - 92 && y < gfx->height() - 20) {
+        startRecording();
+      }
+    }
+  }
+
+  const uint32_t frameTime = millis();
+  if (visualPage == VisualPage::Menu && menuDirection != 0 &&
+      !showWorkflowStage() && frameTime - menuLastFrame >= 24) {
+    menuLastFrame = frameTime;
+    const uint32_t elapsed = frameTime - menuAnimationStarted;
+    const float remaining = 1.0f - (float)min(elapsed, menuAnimationMs) / menuAnimationMs;
+    const int offset = (int)(menuDirection * menuSpacing * remaining * remaining);
+    if (offset != lastMenuOffset) {
+      drawMenuWheel(offset);
+      lastMenuOffset = offset;
+    }
+    if (elapsed >= menuAnimationMs) {
+      menuDirection = 0;
+    }
   }
 
   const time_t now = time(nullptr);
@@ -1216,15 +1369,30 @@ void renderChatScreen() {
     return;
   }
   gfx->fillScreen(uiColorBackground());
-  drawChatBackdrop();
-  if (chatHistoryCount == 0) {
-    drawEmptyChat();
-  } else {
-    drawChatMessages();
+  if (statusText.startsWith("Grabando")) {
+    visualPage = VisualPage::Chat;
+    menuDirection = 0;
+    lastMenuOffset = 0;
   }
   drawChatHeader();
-  gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
-  drawStatusBar();
+  if (showWorkflowStage()) {
+    drawWorkflow();
+  } else if (visualPage == VisualPage::Menu) {
+    drawMenuWheel(lastMenuOffset);
+    drawVisualFooter("Desliza para girar", "Toca la opción central");
+  } else if (visualPage != VisualPage::Chat) {
+    drawTaskPrompt();
+  } else {
+    drawChatBackdrop();
+    if (chatHistoryCount == 0) {
+      drawVisualCard("Historial", "Aquí aparecerán tus conversaciones.", uiColorAccentBlue());
+    } else {
+      drawChatMessages();
+    }
+    gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(),
+                  CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
+    drawStatusBar();
+  }
   drawReminderOverlay();
 }
 
