@@ -1,7 +1,10 @@
 from datetime import datetime
 
-from agent_input import as_dict, explicit_confirmation, is_exit, madrid_now, scalar, valid_madrid_instant
+from agent_input import (
+    MADRID, as_dict, explicit_confirmation, is_exit, madrid_now, negative_confirmation, scalar, valid_madrid_instant,
+)
 from watch_reply import with_memory_event
+from .natural_schedule import natural_schedule
 
 
 class ReminderAgent:
@@ -85,9 +88,22 @@ class ReminderAgent:
             parms["Estado"] = "REM_EXIT"
             self.set_message("He cerrado la conversación de recordatorios.")
             return
-        if state in self.INFO_STATES or state == "REM_CANCEL":
-            self.set_message("Puedes crear un recordatorio. Dime la fecha y la hora.")
+        if state in self.INFO_STATES:
+            parms["Reminder"] = previous_reminder or self.build_default_reminder()
+            self.list_reminders()
             return
+        if state == "REM_CANCEL":
+            parms["Reminder"] = previous_reminder or self.build_default_reminder()
+            self.set_message("Para salir del borrador, di «salir». La cancelación de avisos existentes no está disponible.")
+            return
+        if previous.get("Estado") == "REM_CONFIRM" and negative_confirmation(self.userMessageText):
+            parms["Reminder"] = previous_reminder
+            self.set_message("¿Qué quieres cambiar en el recordatorio?")
+            return
+        spoken = natural_schedule(self.userMessageText, madrid_now())
+        if "Fecha" in spoken and "Hora" not in spoken:
+            reminder["Hora"] = scalar(previous_reminder.get("Hora"))
+        reminder.update(spoken)
         if state == "REM_WAITING_REQUEST" and not any(reminder[k] for k in ("Fecha", "Hora", "Texto")):
             parms["Estado"] = state
             self.set_message("¿Para qué fecha y hora quieres el recordatorio?")
@@ -143,6 +159,20 @@ class ReminderAgent:
         parms["Validado"] = "No"
         self.set_message("Recordatorio creado.")
         self.end_conversation()
+
+    def list_reminders(self):
+        try:
+            items = self.brain_api["list_reminders"](include_closed=False, limit=5)["reminders"]
+            summaries = []
+            for item in items:
+                scheduled = datetime.fromisoformat(item["scheduled_at"].replace("Z", "+00:00"))
+                if scheduled.tzinfo is not None:
+                    scheduled = scheduled.astimezone(MADRID)
+                text = scalar(item.get("text")) or "Alarma sin texto"
+                summaries.append(f"{scheduled:%d/%m %H:%M}: {text[:70]}")
+            self.set_message(" · ".join(summaries) if summaries else "No hay recordatorios pendientes.")
+        except (KeyError, ValueError, OSError):
+            self.set_message("No he podido consultar los recordatorios. Inténtalo de nuevo.")
 
     def validateReminder(self, reminder):
         if not reminder["Fecha"]:

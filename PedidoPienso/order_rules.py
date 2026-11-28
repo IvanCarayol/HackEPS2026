@@ -1,29 +1,47 @@
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
 
 from agent_input import madrid_now, normalize, scalar
+from spanish_input import spanish_integer
 
 
 class OrderError(ValueError):
     pass
 
 
-NUMBERS = {
-    "cero": "0", "uno": "1", "dos": "2", "tres": "3", "cuatro": "4",
-    "cinco": "5", "seis": "6", "siete": "7", "ocho": "8", "nueve": "9",
-    "diez": "10", "once": "11", "doce": "12",
-}
+SPOKEN_LETTERS = dict(zip(
+    "a be ce de e efe ge hache i jota ka ele eme ene o pe cu erre ese te u uve uvedoble equis ye zeta".split(),
+    "abcdefghijklmnopqrstuvwxyz",
+))
+
+
+def spoken_feed_code(query):
+    words = query.split()
+    if len(words) > 1 and re.fullmatch(r"[a-z]{2,3}", words[0]):
+        suffix = spanish_integer(" ".join(words[1:]))
+        if suffix is not None:
+            return words[0] + str(suffix)
+    for index in range(1, min(4, len(words))):
+        if not all(word in SPOKEN_LETTERS or (len(word) == 1 and word.isalpha()) for word in words[:index]):
+            break
+        suffix = spanish_integer(" ".join(words[index:]))
+        if suffix is not None:
+            return "".join(SPOKEN_LETTERS.get(word, word) for word in words[:index]) + str(suffix)
+    return ""
 
 
 def resolve(value, rows, code_field, label, name_field=None):
     query = normalize(value)
     if query.startswith(label + " "):
         query = query[len(label) + 1:]
-    if not name_field or query in NUMBERS:
-        query = NUMBERS.get(query, query)
+    number = spanish_integer(query)
+    compact_query = query.replace(" ", "")
+    aliases = {compact_query}
+    if label == "pienso":
+        aliases.add(spoken_feed_code(query))
     if not query:
         raise OrderError(f"Indica el código o nombre de {label}.")
 
@@ -34,9 +52,8 @@ def resolve(value, rows, code_field, label, name_field=None):
         code = scalar(row[code_field])
         code_key = normalize(code)
         name = normalize(row.get(name_field)) if name_field else ""
-        if query == code_key or (
-            query.isdigit() and code_key.isdigit()
-            and query.lstrip("0") == code_key.lstrip("0")
+        if code_key.replace(" ", "") in aliases or (
+            number is not None and code_key.isdecimal() and number == int(code_key)
         ):
             exact_codes.append(code)
         if query in (name, f"{code_key} {name}".strip()):
@@ -67,27 +84,67 @@ def resolve(value, rows, code_field, label, name_field=None):
 
 
 def kilos(value):
-    text = scalar(value)
-    if not re.fullmatch(r"\d+(?:[.,]\d+)?", text):
+    text = re.sub(r"\s*(?:kg|kilos?|kilogramos?)\.?$", "", scalar(value).lower())
+    if len(text) > 80:
         raise OrderError("Indica una cantidad válida en kilos para cada silo.")
-    amount = Decimal(text.replace(",", "."))
+    if re.fullmatch(r"\d{1,3}(?:[. ]\d{3})+(?:,\d+)?", text) and not text.startswith("0") and type(value) is str:
+        text = text.replace(".", "").replace(" ", "")
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", text):
+        amount = Decimal(text.replace(",", "."))
+    else:
+        number = spanish_integer(text) if re.fullmatch(r"[a-záéíóúüñ ]+", text) else None
+        if number is None:
+            raise OrderError("Indica una cantidad válida en kilos para cada silo.")
+        amount = Decimal(number)
     if not 0 < float(amount) <= 27000 or amount > 27000:
         raise OrderError("Cada línea debe tener una cantidad positiva de hasta 27.000 kg.")
     return amount
 
 
-def delivery_date(value):
+def delivery_date(value, now=None):
+    now = now or madrid_now()
+    today = now.date()
     text = scalar(value)
     if not text:
-        return madrid_now().strftime("%Y%m%d")
-    for format_string in ("%Y%m%d", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
-        try:
-            parsed = datetime.strptime(text, format_string)
-        except ValueError:
-            continue
-        if parsed.strftime(format_string) == text:
-            return parsed.strftime("%Y%m%d")
-    raise OrderError("Indica una fecha de entrega válida, con día, mes y año.")
+        delivery = today + timedelta(days=1 if now.hour < 13 else 2)
+        if today.weekday() == 4:
+            delivery = today + timedelta(days=3 if now.hour < 13 else 4)
+        if delivery.weekday() >= 5:
+            delivery += timedelta(days=7 - delivery.weekday())
+        return delivery.strftime("%Y%m%d")
+    name = normalize(text)
+    if name in {"hoy", "manana", "pasado manana"}:
+        delivery = today + timedelta(days={"hoy": 0, "manana": 1, "pasado manana": 2}[name])
+    elif name.startswith("dia ") and spanish_integer(name[4:]) in range(1, 32):
+        day = spanish_integer(name[4:])
+        for offset in range(12):
+            month = today.month - 1 + offset
+            try:
+                delivery = today.replace(year=today.year + month // 12, month=month % 12 + 1, day=day)
+            except ValueError:
+                continue
+            if delivery >= today:
+                break
+        else:
+            raise OrderError("Indica una fecha de entrega completa.")
+    else:
+        if text.isdecimal() and len(text) != 8:
+            raise OrderError("Indica una fecha de entrega válida, con día, mes y año.")
+        for date_format in ("%Y%m%d", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
+            try:
+                delivery = datetime.strptime(text, date_format).date()
+                break
+            except ValueError:
+                continue
+        else:
+            raise OrderError("Indica una fecha de entrega válida, con día, mes y año.")
+    if delivery.weekday() >= 5:
+        delivery += timedelta(days=7 - delivery.weekday() + (now.hour >= 13))
+    return delivery.strftime("%Y%m%d")
+
+
+def active_stage(rows):
+    return max((row["Etapa"] for row in rows if row["Real"] > 0), default=1)
 
 
 def validate_program(program, groups, feeds):
@@ -106,22 +163,30 @@ def validate_program(program, groups, feeds):
         raise OrderError("La granja no tiene un programa de alimentación válido.")
 
     by_stage = {row["Etapa"]: row for row in rows}
-    current = max((stage for stage, row in by_stage.items() if row["Real"] > 0), default=1)
+    current = active_stage(rows)
     last_stage = max(by_stage)
     requested = defaultdict(Decimal)
+    secondary = defaultdict(Decimal)
     for group in groups:
         feed = group["Pienso"]
         info = feeds[feed]
         stage = info["Etapa"]
         row = by_stage.get(stage)
-        if row is None or stage < current or row["Pienso"] != feed:
+        is_secondary = row is not None and row["Pienso"] != feed and info.get("Principal") is False
+        if row is None or stage < current or (row["Pienso"] != feed and not is_secondary):
             raise OrderError(f"El pienso {feed} no está disponible en la etapa actual o en las siguientes.")
         if (stage == last_stage or current == last_stage) and info["Medicado"]:
             raise OrderError("En la última etapa no se permite pienso medicado.")
-        requested[stage] += sum(Decimal(line["Kilos"]) for line in group["LineasPienso"])
+        total = sum(Decimal(scalar(line["Kilos"]).replace(",", ".")) for line in group["LineasPienso"])
+        requested[stage] += total
+        if is_secondary:
+            secondary[stage] += total
 
     for stage, total in requested.items():
         row = by_stage[stage]
+        pending = max(0, row["Prevista"] - row["Real"])
+        if secondary[stage] > pending:
+            raise OrderError(f"En la etapa {stage} solo quedan {pending} kg para piensos secundarios.")
         maximum = Decimal(row["Prevista"]) * (100 + row["Desvio"]) / 100
         if row["Real"] + total > maximum:
             available = max(0, maximum - row["Real"])
@@ -130,10 +195,11 @@ def validate_program(program, groups, feeds):
     if current not in by_stage:
         raise OrderError("Falta la etapa inicial en el programa de alimentación.")
     target_stage = max(requested)
-    for stage in sorted(by_stage):
-        if current <= stage < target_stage:
-            row = by_stage[stage]
-            minimum = Decimal(row["Prevista"]) * (100 - row["DesvioInf"]) / 100
-            remaining = minimum - row["Real"] - requested[stage]
-            if remaining > 0:
-                raise OrderError(f"Faltan {remaining:g} kg en la etapa {stage} para avanzar a la siguiente.")
+    for stage in range(current, target_stage):
+        row = by_stage.get(stage)
+        if row is None:
+            raise OrderError(f"El programa no tiene datos para validar la etapa {stage}.")
+        minimum = Decimal(row["Prevista"]) * (100 - row["DesvioInf"]) / 100
+        remaining = minimum - row["Real"] - requested[stage]
+        if remaining > 0:
+            raise OrderError(f"Faltan {remaining:g} kg en la etapa {stage} para avanzar a la siguiente.")
