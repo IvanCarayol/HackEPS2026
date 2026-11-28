@@ -149,6 +149,7 @@ enum AppState {
 
 enum UiMode {
   UI_MODE_HOME,
+  UI_MODE_SETTINGS,
   UI_MODE_CHAT,
   UI_MODE_WIFI_LIST,
   UI_MODE_WIFI_PASSWORD,
@@ -368,10 +369,19 @@ void serviceWatchMemory();
 void consumeWatchMemoryReply(String& reply);
 void showHomeMenu();
 void renderHomeScreen();
+void renderSettingsScreen();
 void drawHomeClock();
 void handleHomeTouch();
 bool isHomeBackTap(int x, int y);
 void drawHomeBackButton();
+void loadCapriProfile();
+const char* capriSettingState();
+void toggleCapriListening(bool retrain);
+void pauseCapriListening();
+void serviceCapriListening();
+void resetCapriCommand();
+void updateCapriCommand(const uint8_t* pcm, size_t bytes);
+void serviceCapriCommand();
 void loadWiFiCredentials();
 void saveWiFiCredentials(const String& ssid, const String& password);
 void scanWiFiNetworks();
@@ -444,7 +454,7 @@ bool playWavFileFromSd(const char* filePath, bool updateUi, const String& status
 bool playReminderToneFromSd();
 void serviceReminderToneLoop();
 void cancelRecordingAndDiscard();
-void startRecording();
+void startRecording(bool keepMicrophone = false);
 void captureRecordingChunk();
 void startUploadTask();
 void processCompletedUpload();

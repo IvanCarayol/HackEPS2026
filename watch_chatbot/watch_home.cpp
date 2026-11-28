@@ -6,6 +6,12 @@ constexpr int TileGap = 12;
 constexpr int TileTop = 105;
 constexpr int TileHeight = 124;
 constexpr const char* TileLabels[] = {"Wi-Fi", "Chat", "Calendario", "Pedidos"};
+constexpr int SettingsTop = 375;
+constexpr int SettingsHeight = 40;
+constexpr int SettingToggleTop = 116;
+constexpr int SettingTrainTop = 222;
+constexpr int SettingRowHeight = 82;
+enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri };
 bool homeTouchDown = false;
 int homeTile = -1;
 
@@ -23,12 +29,21 @@ void printCentered(const String& label, int x, int y, int width, int size, uint1
 }
 
 int tileAt(int x, int y) {
+  if (uiMode == UI_MODE_SETTINGS) {
+    if (isHomeBackTap(x, y)) return Back;
+    if (x < TileMargin || x >= gfx->width() - TileMargin) return NoControl;
+    if (y >= SettingToggleTop && y < SettingToggleTop + SettingRowHeight) return ToggleCapri;
+    if (y >= SettingTrainTop && y < SettingTrainTop + SettingRowHeight) return TrainCapri;
+    return NoControl;
+  }
   for (int i = 0; i < 4; ++i) {
     const int left = TileMargin + (i % 2) * (tileWidth() + TileGap);
     const int top = TileTop + (i / 2) * (TileHeight + TileGap);
     if (x >= left && x < left + tileWidth() && y >= top && y < top + TileHeight) return i;
   }
-  return -1;
+  if (x >= TileMargin && x < gfx->width() - TileMargin &&
+      y >= SettingsTop && y < SettingsTop + SettingsHeight) return Settings;
+  return NoControl;
 }
 }  // namespace
 
@@ -52,7 +67,30 @@ void renderHomeScreen() {
     gfx->drawRoundRect(x, y, tileWidth(), TileHeight, 16, accent);
     printCentered(TileLabels[i], x, y + 51, tileWidth(), 3, RGB565_WHITE);
   }
+  const int width = gfx->width() - 2 * TileMargin;
+  gfx->fillRoundRect(TileMargin, SettingsTop, width, SettingsHeight, 12, uiColorPanel());
+  gfx->drawRoundRect(TileMargin, SettingsTop, width, SettingsHeight, 12, uiColorMutedText());
+  printCentered("Ajustes", TileMargin, SettingsTop + 12, width, 2, RGB565_WHITE);
   drawHomeClock();
+}
+
+void renderSettingsScreen() {
+  const int width = gfx->width() - 2 * TileMargin;
+  gfx->fillScreen(uiColorBackground());
+  gfx->fillRect(0, 0, gfx->width(), 48, uiColorHeader());
+  drawBatteryIndicator();
+  drawHomeBackButton();
+  printCentered("Ajustes", 0, 65, gfx->width(), 3, RGB565_WHITE);
+
+  gfx->fillRoundRect(TileMargin, SettingToggleTop, width, SettingRowHeight, 12, uiColorPanel());
+  printCentered("Escucha activa", TileMargin, SettingToggleTop + 14, width, 2, RGB565_WHITE);
+  printCentered(capriSettingState(), TileMargin, SettingToggleTop + 46, width, 2, uiColorAccentBlue());
+
+  gfx->fillRoundRect(TileMargin, SettingTrainTop, width, SettingRowHeight, 12, uiColorPanel());
+  printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 30, width, 2, uiColorAccentPink());
+  if (!statusText.isEmpty()) {
+    printCentered(statusText.substring(0, width / 12), TileMargin, 335, width, 2, statusColor);
+  }
 }
 
 void drawHomeBackButton() {
@@ -94,18 +132,33 @@ void handleHomeTouch() {
   if (!homeTouchDown) return;
   homeTouchDown = false;
   switch (homeTile) {
-    case 0:
+    case Wifi:
       startWiFiSelection();
       break;
-    case 1:
+    case Chat:
       uiMode = UI_MODE_CHAT;
       showIdlePrompt();
       break;
-    case 2:
+    case Calendar:
       openWatchMemory(true);
       break;
-    case 3:
+    case Orders:
       openWatchMemory(false);
+      break;
+    case Settings:
+      pauseCapriListening();
+      uiMode = UI_MODE_SETTINGS;
+      statusText = "";
+      renderCurrentUi();
+      break;
+    case Back:
+      showHomeMenu();
+      break;
+    case ToggleCapri:
+      toggleCapriListening(false);
+      break;
+    case TrainCapri:
+      toggleCapriListening(true);
       break;
   }
 }

@@ -1441,6 +1441,8 @@ void renderCurrentUi() {
     renderWiFiSelectionScreen();
   } else if (uiMode == UI_MODE_WIFI_PASSWORD) {
     renderWiFiPasswordScreen();
+  } else if (uiMode == UI_MODE_SETTINGS) {
+    renderSettingsScreen();
   } else if (uiMode == UI_MODE_HOME) {
     if (watchMemoryOpen()) renderWatchMemory();
     else renderHomeScreen();

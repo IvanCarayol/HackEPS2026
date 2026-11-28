@@ -260,6 +260,7 @@ String reminderTonePathForName(const String& toneName) {
 }
 
 void showReminderOverlay(const String& reminderId, const String& text, const String& scheduledAt, const String& tone) {
+  pauseCapriListening();
   closeWatchMemory();
   reminderOverlay.visible = true;
   reminderOverlay.reminderId = reminderId;

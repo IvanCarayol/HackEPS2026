@@ -824,6 +824,7 @@ void cancelRecordingAndDiscard() {
   }
 
   USBSerial.println("Grabacion cancelada por PWR");
+  resetCapriCommand();
   closeRecordingFile();
 
   if (sdCardReady) {
@@ -842,11 +843,13 @@ void flushAudioInput() {
   }
 }
 
-void startRecording() {
+void startRecording(bool keepMicrophone) {
   markUserInteraction();
   if (appState != STATE_IDLE) {
     return;
   }
+  resetCapriCommand();
+  if (!keepMicrophone) pauseCapriListening();
 
   if (!initSdCard()) {
     showAudioErrorAndAllowRetry("Error SD\n" + audioInitStep);
@@ -865,7 +868,7 @@ void startRecording() {
   }
 
   resetRecordingBuffer();
-  flushAudioInput();
+  if (!keepMicrophone) flushAudioInput();
 
   recordingStartedMs = millis();
   lastRecordingProgressLogMs = recordingStartedMs;
@@ -893,6 +896,7 @@ void captureRecordingChunk() {
 
     recordedPcmBytes += bytesWritten;
     pendingFileFlushBytes += bytesWritten;
+    updateCapriCommand(audioScratch, bytesWritten);
 
     if (pendingFileFlushBytes >= RECORDING_FLUSH_INTERVAL_BYTES) {
       recordingFile.flush();
@@ -1199,6 +1203,7 @@ void stopRecordingAndUpload() {
   if (appState != STATE_RECORDING && appState != STATE_UPLOADING) {
     return;
   }
+  resetCapriCommand();
 
   appState = STATE_UPLOADING;
   USBSerial.print("Grabacion finalizada, bytes PCM: ");
