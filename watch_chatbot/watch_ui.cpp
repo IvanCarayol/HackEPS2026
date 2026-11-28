@@ -1,41 +1,55 @@
 #include "watch_app.h"
 
 uint16_t uiColorBackground() {
-  return gfx->color565(7, 12, 28);
+  return gfx->color565(12, 12, 12);
 }
 
 uint16_t uiColorHeader() {
-  return gfx->color565(10, 18, 38);
+  return gfx->color565(40, 22, 62);
 }
 
 uint16_t uiColorPanel() {
-  return gfx->color565(20, 31, 56);
+  return gfx->color565(35, 35, 35);
 }
 
 uint16_t uiColorUserBubble() {
   // These are preblended with the dark chat background to simulate a softer,
   // translucent surface on a display without alpha blending.
-  return gfx->color565(28, 66, 112);
+  return gfx->color565(73, 42, 110);
 }
 
 uint16_t uiColorReplyBubble() {
-  return gfx->color565(19, 89, 84);
+  return gfx->color565(22, 77, 49);
 }
 
 uint16_t uiColorBubbleShadow() {
-  return gfx->color565(3, 7, 18);
+  return gfx->color565(0, 0, 0);
 }
 
-uint16_t uiColorAccentBlue() {
-  return gfx->color565(79, 190, 255);
+uint16_t uiColorAccentPurple() {
+  return gfx->color565(210, 175, 255);
 }
 
-uint16_t uiColorAccentPink() {
-  return gfx->color565(236, 125, 255);
+uint16_t uiColorAccentGreen() {
+  return gfx->color565(141, 236, 174);
 }
 
 uint16_t uiColorMutedText() {
-  return gfx->color565(155, 184, 214);
+  return gfx->color565(184, 184, 184);
+}
+
+void drawUiHeader(int height) {
+  // Draw the gradient in wide strips to keep display writes bounded.
+  constexpr int steps = 24;
+  const int width = gfx->width();
+  for (int step = 0; step < steps; ++step) {
+    const int x = step * width / steps;
+    const int right = (step + 1) * width / steps;
+    const int r = 48 - 33 * step / (steps - 1);
+    const int g = 25 + 25 * step / (steps - 1);
+    const int b = 74 - 43 * step / (steps - 1);
+    gfx->fillRect(x, 0, right - x, height, gfx->color565(r, g, b));
+  }
 }
 
 void drawChatBackdrop() {
@@ -486,9 +500,9 @@ void drawBatteryIndicator() {
   const int x = (gfx->width() - BATTERY_WIDGET_WIDTH) / 2;
   const int y = BATTERY_WIDGET_MARGIN;
 
-  const uint16_t widgetColor = gfx->color565(19, 32, 63);
+  const uint16_t widgetColor = uiColorPanel();
   gfx->fillRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, widgetColor);
-  gfx->drawRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, gfx->color565(40, 75, 120));
+  gfx->drawRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, gfx->color565(106, 79, 133));
 
   String batteryLabel = "--%";
   if (batteryPercent >= 0) {
@@ -505,17 +519,17 @@ void drawBatteryIndicator() {
     } else if (batteryPercent <= 50) {
       color = RGB565_YELLOW;
     } else {
-      color = RGB565_GREEN;
+      color = uiColorAccentGreen();
     }
   } else if (batteryUsbPresent) {
-    color = RGB565_CYAN;
+    color = uiColorAccentPurple();
   }
 
-  const uint16_t outlineColor = gfx->color565(207, 229, 255);
+  const uint16_t outlineColor = gfx->color565(221, 221, 221);
   const int iconX = x + 4;
-  const int iconY = y + 4;
   const int iconW = 32;
   const int iconH = 14;
+  const int iconY = y + (BATTERY_WIDGET_HEIGHT - iconH) / 2;
   const int capW = 4;
   const int capH = 8;
   const int innerPadding = 2;
@@ -536,7 +550,7 @@ void drawBatteryIndicator() {
 
   if (batteryCharging) {
     gfx->setTextSize(1);
-    gfx->setTextColor(uiColorAccentBlue());
+    gfx->setTextColor(uiColorAccentPurple());
     gfx->setCursor(iconX + 11, iconY + 10);
     gfx->print("+");
   }
@@ -549,7 +563,7 @@ void drawBatteryIndicator() {
   gfx->getTextBounds(batteryLabel, 0, 0, &x1, &y1, &w, &h);
 
   const int textX = iconX + iconW + capW + 8;
-  const int textY = y + 16;
+  const int textY = y + (BATTERY_WIDGET_HEIGHT - h) / 2 - y1;
 
   gfx->setCursor(textX, textY);
   gfx->print(batteryLabel);
@@ -854,7 +868,7 @@ void clearChatHistory() {
   preferences.end();
 
   USBSerial.println("Historial de chat eliminado");
-  setStatusMessage("Historial eliminado", RGB565_GREEN);
+  setStatusMessage("Historial eliminado", uiColorAccentGreen());
 }
 
 int chatMaxCharsPerLine() {
@@ -981,7 +995,7 @@ void scrollChatBy(int delta) {
 
   if (chatScrollOffset == previousOffset) {
     if (chatScrollOffset == 0) {
-      setStatusMessage("Chat actual", RGB565_GREEN);
+      setStatusMessage("Chat actual", uiColorAccentGreen());
     } else {
       setStatusMessage("Fin historial", RGB565_YELLOW);
     }
@@ -989,11 +1003,11 @@ void scrollChatBy(int delta) {
   }
 
   if (chatScrollOffset == 0) {
-    setStatusMessage("Chat actual", RGB565_GREEN);
+    setStatusMessage("Chat actual", uiColorAccentGreen());
   } else if (delta > 0) {
-    setStatusMessage("Historial anterior", RGB565_CYAN);
+    setStatusMessage("Historial anterior", uiColorAccentPurple());
   } else {
-    setStatusMessage("Historial reciente", RGB565_CYAN);
+    setStatusMessage("Historial reciente", uiColorAccentPurple());
   }
 }
 
@@ -1002,7 +1016,7 @@ void drawStatusBar() {
   uint16_t barColor = statusColor;
   if (status.length() == 0) {
     status = currentSpainTimeText();
-    barColor = RGB565_CYAN;
+    barColor = uiColorAccentPurple();
   }
   const int barWidth = gfx->width() - 24;
   const int barHeight = 30;
@@ -1011,7 +1025,7 @@ void drawStatusBar() {
 
   gfx->fillRoundRect(x + 2, y + 3, barWidth, barHeight, 14, uiColorBubbleShadow());
   gfx->fillRoundRect(x, y, barWidth, barHeight, 14, uiColorPanel());
-  gfx->drawRoundRect(x, y, barWidth, barHeight, 14, gfx->color565(47, 75, 116));
+  gfx->drawRoundRect(x, y, barWidth, barHeight, 14, gfx->color565(106, 79, 133));
   gfx->fillRoundRect(x + 4, y + 4, 5, barHeight - 8, 2, barColor);
 
   useUiTextStyle(barColor, uiColorPanel());
@@ -1047,18 +1061,18 @@ void drawReminderOverlay() {
   const int overlayHeight = headerHeight + contentHeight + footerHeight + (hasSchedule ? 20 : 0) + 28;
   const int overlayX = overlayMargin;
   const int overlayY = (gfx->height() - overlayHeight) / 2;
-  const uint16_t panelColor = gfx->color565(16, 28, 36);
-  const uint16_t accentColor = gfx->color565(255, 210, 70);
-  const uint16_t titleColor = gfx->color565(255, 238, 170);
-  const uint16_t scheduleColor = gfx->color565(110, 220, 220);
+  const uint16_t panelColor = uiColorPanel();
+  const uint16_t accentColor = uiColorAccentPurple();
+  const uint16_t titleColor = RGB565_WHITE;
+  const uint16_t scheduleColor = uiColorAccentGreen();
   const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
 
   gfx->fillRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
   gfx->drawRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, accentColor);
-  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(38, 54, 66));
+  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, uiColorHeader());
   gfx->fillCircle(overlayX + 26, overlayY + 22, 5, accentColor);
 
-  useUiTextStyle(titleColor, gfx->color565(38, 54, 66));
+  useUiTextStyle(titleColor, uiColorHeader());
   gfx->setCursor(overlayX + 40, overlayY + 26);
   printUiText("Recordatorio");
 
@@ -1078,8 +1092,8 @@ void drawReminderOverlay() {
   }
 
   const int footerY = overlayY + overlayHeight - 36;
-  gfx->fillRect(overlayX + 12, footerY - 8, overlayWidth - 24, 1, gfx->color565(54, 70, 80));
-  useUiTextStyle(RGB565_GREEN, panelColor);
+  gfx->fillRect(overlayX + 12, footerY - 8, overlayWidth - 24, 1, uiColorMutedText());
+  useUiTextStyle(uiColorAccentGreen(), panelColor);
   gfx->setCursor(overlayX + 18, footerY + 14);
   printUiText("PWR cerrar");
 }
@@ -1178,7 +1192,7 @@ void renderChatScreen() {
   gfx->fillScreen(uiColorBackground());
   drawChatBackdrop();
   drawChatMessages();
-  gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
+  drawUiHeader(CHAT_AREA_TOP);
   gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
   drawBatteryIndicator();
   drawStatusBar();
@@ -1194,7 +1208,7 @@ void setStatusMessage(const String& text, uint16_t color) {
 
 void showIdlePrompt() {
   statusText = "";
-  statusColor = RGB565_CYAN;
+  statusColor = uiColorAccentPurple();
   lastRenderedClockMinute = -1;
   renderChatScreen();
   return;
@@ -1290,11 +1304,11 @@ void scanWiFiNetworks() {
 
 void renderWiFiSelectionScreen() {
   gfx->fillScreen(uiColorBackground());
-  gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
+  drawUiHeader(CHAT_AREA_TOP);
   drawBatteryIndicator();
   useDefaultTextStyle();
   gfx->setTextSize(2);
-  gfx->setTextColor(RGB565_CYAN);
+  gfx->setTextColor(uiColorAccentPurple());
   gfx->setCursor(12, 34);
   gfx->print("WiFi / ");
   gfx->print(DEVICE_ID);
@@ -1326,16 +1340,16 @@ void renderWiFiSelectionScreen() {
 
   const int buttonWidth = (gfx->width() - 30) / 2;
   gfx->fillRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorPanel());
-  gfx->drawRoundRect(10, barY + 8, buttonWidth, 36, 8, RGB565_CYAN);
+  gfx->drawRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorAccentPurple());
   gfx->fillRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorPanel());
-  gfx->drawRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, RGB565_GREEN);
+  gfx->drawRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorAccentGreen());
 
   useDefaultTextStyle();
   gfx->setTextSize(2);
-  gfx->setTextColor(RGB565_CYAN);
+  gfx->setTextColor(uiColorAccentPurple());
   gfx->setCursor(26, barY + 31);
   gfx->print("Reescanear");
-  gfx->setTextColor(RGB565_GREEN);
+  gfx->setTextColor(uiColorAccentGreen());
   gfx->setCursor(30 + buttonWidth, barY + 31);
   if (configuredWifiSsid.length() > 0) {
     gfx->print("Usar guardada");
@@ -1368,11 +1382,11 @@ String wifiKeyboardRowText(int rowIndex) {
 
 void renderWiFiPasswordScreen() {
   gfx->fillScreen(uiColorBackground());
-  gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
+  drawUiHeader(CHAT_AREA_TOP);
   drawBatteryIndicator();
   useDefaultTextStyle();
   gfx->setTextSize(2);
-  gfx->setTextColor(RGB565_CYAN);
+  gfx->setTextColor(uiColorAccentPurple());
   gfx->setCursor(12, 34);
   gfx->print("WiFi / ");
   gfx->print(DEVICE_ID);
@@ -1421,7 +1435,7 @@ void renderWiFiPasswordScreen() {
   const int actionY = WIFI_KEYBOARD_TOP + (4 * (WIFI_KEY_HEIGHT + WIFI_KEY_GAP)) + 4;
   const int actionCount = 6;
   const char *labels[actionCount] = {"Redes", "Shift", wifiKeyboardSymbols ? "ABC" : "Sym", "Esp", "<-", "OK"};
-  const uint16_t colors[actionCount] = {RGB565_CYAN, RGB565_YELLOW, RGB565_WHITE, RGB565_WHITE, RGB565_RED, RGB565_GREEN};
+  const uint16_t colors[actionCount] = {uiColorAccentPurple(), RGB565_YELLOW, RGB565_WHITE, RGB565_WHITE, RGB565_RED, uiColorAccentGreen()};
   const int actionWidth = (gfx->width() - 24 - ((actionCount - 1) * WIFI_KEY_GAP)) / actionCount;
   for (int i = 0; i < actionCount; i++) {
     const int x = 12 + (i * (actionWidth + WIFI_KEY_GAP));

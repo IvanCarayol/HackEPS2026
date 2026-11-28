@@ -247,7 +247,7 @@ void drawCalendar() {
   snprintf(monthLabel, sizeof(monthLabel), "%02d / %04d", calendarMonth, calendarYear);
   button(16, 57, 52, "<", RGB565_WHITE);
   button(width - 68, 57, 52, ">", RGB565_WHITE);
-  writeLabel(width / 2 - 53, 66, monthLabel, uiColorAccentBlue(), 10);
+  writeLabel(width / 2 - 53, 66, monthLabel, uiColorAccentPurple(), 10);
   const char* weekdays[] = {"L", "M", "X", "J", "V", "S", "D"};
   const int cellWidth = calendarCellWidth();
   for (int i = 0; i < 7; ++i) {
@@ -259,7 +259,7 @@ void drawCalendar() {
     const int x = CalendarMargin + (index % 7) * cellWidth;
     const int y = CalendarTop + (index / 7) * CalendarCellHeight;
     const bool hasReminder = reminderCount(calendarYear * 10000 + calendarMonth * 100 + day) > 0;
-    const uint16_t accent = hasReminder ? uiColorAccentPink() : RGB565_WHITE;
+    const uint16_t accent = hasReminder ? uiColorAccentGreen() : RGB565_WHITE;
     if (day == calendarDay) gfx->fillRoundRect(x + 1, y, cellWidth - 4, CalendarCellHeight - 2, 6, uiColorPanel());
     writeLabel(x + (day < 10 ? 18 : 12), y + 5, String(day), accent, 2);
     if (hasReminder) gfx->fillCircle(x + cellWidth / 2, y + 24, 2, accent);
@@ -278,12 +278,12 @@ void drawCalendar() {
   String text = row["text"] | "";
   if (text.isEmpty()) text = "Alarma sin texto";
   const int chars = (width - 36) / 12;
-  writeLabel(18, 339, when.substring(11, 16) + "  Aviso " + String(row["id"] | ""), uiColorAccentBlue(), chars);
+  writeLabel(18, 339, when.substring(11, 16) + "  Aviso " + String(row["id"] | ""), uiColorAccentPurple(), chars);
   writeLabel(18, 364, text, RGB565_WHITE, chars);
   if (static_cast<int>(text.length()) > chars) {
     writeLabel(18, 387, text.substring(chars), RGB565_WHITE, chars);
   }
-  button(10, height - 81, width - 20, confirming ? "Confirmar ocultar" : "Ocultar del reloj", uiColorAccentPink());
+  button(10, height - 81, width - 20, confirming ? "Confirmar ocultar" : "Ocultar del reloj", uiColorAccentGreen());
   if (count > 1) {
     button(8, height - 43, 51, "<", RGB565_WHITE);
     button(width - 59, height - 43, 51, ">", RGB565_WHITE);
@@ -303,7 +303,7 @@ void drawOrders() {
   if (selected >= static_cast<int>(rows.size())) selected = rows.size() - 1;
   JsonObjectConst row = rows[selected];
   gfx->fillRoundRect(10, 96, width - 20, height - 195, 10, uiColorPanel());
-  writeLabel(18, 113, "Pedido " + String(row["id"] | ""), uiColorAccentBlue(), chars);
+  writeLabel(18, 113, "Pedido " + String(row["id"] | ""), uiColorAccentPurple(), chars);
   writeLabel(18, 146, "Granja " + String(row["farm"] | "") + " / Lote " + String(row["lot"] | ""), RGB565_WHITE, chars);
   String date = row["date"] | "";
   if (date.length() == 8) {
@@ -366,8 +366,8 @@ void renderWatchMemory() {
   const int width = gfx->width();
   const int height = gfx->height();
   gfx->fillScreen(uiColorBackground());
-  gfx->fillRect(0, 0, width, 48, uiColorHeader());
-  writeLabel(18, 16, reminders ? "Calendario" : "Pedidos", uiColorAccentBlue(), 19);
+  drawUiHeader(48);
+  writeLabel(18, 16, reminders ? "Calendario" : "Pedidos", uiColorAccentPurple(), 19);
   drawHomeBackButton();
   if (reminders) drawCalendar();
   else drawOrders();

@@ -52,19 +52,19 @@ int tileAt(int x, int y) {
 void drawHomeClock() {
   const int y = gfx->height() - 76;
   gfx->fillRect(0, y, gfx->width(), 76, uiColorHeader());
-  printCentered(currentSpainTimeText(), 0, y + 20, gfx->width(), 5, uiColorAccentBlue());
+  printCentered(currentSpainTimeText(), 0, y + 20, gfx->width(), 5, uiColorAccentPurple());
 }
 
 void renderHomeScreen() {
   if (screenLocked) return;
   gfx->fillScreen(uiColorBackground());
-  gfx->fillRect(0, 0, gfx->width(), 48, uiColorHeader());
+  drawUiHeader(48);
   drawBatteryIndicator();
   printCentered("Vall Companys", 0, 63, gfx->width(), 3, RGB565_WHITE);
   for (int i = 0; i < 4; ++i) {
     const int x = TileMargin + (i % 2) * (tileWidth() + TileGap);
     const int y = TileTop + (i / 2) * (TileHeight + TileGap);
-    const uint16_t accent = i < 2 ? uiColorAccentBlue() : uiColorAccentPink();
+    const uint16_t accent = i < 2 ? uiColorAccentPurple() : uiColorAccentGreen();
     gfx->fillRoundRect(x, y, tileWidth(), TileHeight, 16, uiColorPanel());
     gfx->drawRoundRect(x, y, tileWidth(), TileHeight, 16, accent);
     printCentered(TileLabels[i], x, y + 51, tileWidth(), 3, RGB565_WHITE);
@@ -79,19 +79,19 @@ void renderHomeScreen() {
 void renderSettingsScreen() {
   const int width = gfx->width() - 2 * TileMargin;
   gfx->fillScreen(uiColorBackground());
-  gfx->fillRect(0, 0, gfx->width(), 48, uiColorHeader());
+  drawUiHeader(48);
   drawBatteryIndicator();
   drawHomeBackButton();
   printCentered("Ajustes", 0, 65, gfx->width(), 3, RGB565_WHITE);
 
   gfx->fillRoundRect(TileMargin, SettingToggleTop, width, SettingRowHeight, 12, uiColorPanel());
   printCentered("Escucha activa", TileMargin, SettingToggleTop + 14, width, 2, RGB565_WHITE);
-  printCentered(capriSettingState(), TileMargin, SettingToggleTop + 46, width, 2, uiColorAccentBlue());
+  printCentered(capriSettingState(), TileMargin, SettingToggleTop + 46, width, 2, uiColorAccentPurple());
 
   gfx->fillRoundRect(TileMargin, SettingTrainTop, width, SettingRowHeight, 12, uiColorPanel());
-  printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 30, width, 2, uiColorAccentPink());
+  printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 30, width, 2, uiColorAccentGreen());
   gfx->fillRoundRect(TileMargin, SettingCommandsTop, width, SettingRowHeight, 12, uiColorPanel());
-  printCentered("Entrenar comandos", TileMargin, SettingCommandsTop + 30, width, 2, uiColorAccentPink());
+  printCentered("Entrenar comandos", TileMargin, SettingCommandsTop + 30, width, 2, uiColorAccentGreen());
   if (!statusText.isEmpty()) {
     printCentered(statusText.substring(0, width / 12), TileMargin, 428, width, 2, statusColor);
   }
@@ -100,7 +100,7 @@ void renderSettingsScreen() {
 void drawHomeBackButton() {
   const int x = gfx->width() - 102;
   gfx->fillRoundRect(x, 8, 92, 32, 8, uiColorPanel());
-  printCentered("Menu", x, 16, 92, 2, uiColorAccentBlue());
+  printCentered("Menu", x, 16, 92, 2, uiColorAccentPurple());
 }
 
 bool isHomeBackTap(int x, int y) {

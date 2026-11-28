@@ -254,7 +254,7 @@ float profileVariation(const Profile& data) {
 void trainingPrompt() {
   markUserInteraction();
   const char* phrase = trainingMenu < 0 ? "Oye Capri" : MenuCommands[trainingMenu].phrase;
-  setStatusMessage("Di " + String(phrase) + " (" + String(trainingCount + 1) + "/3)", uiColorAccentBlue());
+  setStatusMessage("Di " + String(phrase) + " (" + String(trainingCount + 1) + "/3)", uiColorAccentPurple());
 }
 
 void enrolUtterance() {
@@ -285,7 +285,7 @@ void enrolUtterance() {
     }
     trainingMenu = -1;
     enrolling = false;
-    setStatusMessage("Comandos locales listos", uiColorAccentBlue());
+    setStatusMessage("Comandos locales listos", uiColorAccentPurple());
     return;
   }
   enrolling = false;
@@ -298,7 +298,7 @@ void enrolUtterance() {
   variation = profileVariation(profile);
   enrolled = true;
   armed = true;
-  setStatusMessage("Oye Capri activado", uiColorAccentBlue());
+  setStatusMessage("Oye Capri activado", uiColorAccentPurple());
 }
 
 void nearestSamples(const Profile& data, float& best, float& second) {
@@ -441,7 +441,7 @@ void toggleCapriListening(bool retrain) {
     trainingMenu = -1;
     enrollmentStarted = millis();
     enrolling = true;
-    setStatusMessage("Preparando microfono Capri", uiColorAccentBlue());
+    setStatusMessage("Preparando microfono Capri", uiColorAccentPurple());
     return;
   }
   armed = !armed;
@@ -452,7 +452,7 @@ void toggleCapriListening(bool retrain) {
     return;
   }
   if (!armed) pauseCapriListening();
-  setStatusMessage(armed ? "Oye Capri activado" : "Escucha Capri pausada", uiColorAccentBlue());
+  setStatusMessage(armed ? "Oye Capri activado" : "Escucha Capri pausada", uiColorAccentPurple());
 }
 
 void trainLocalVoiceMenus() {
@@ -465,7 +465,7 @@ void trainLocalVoiceMenus() {
   trainingCount = 0;
   enrollmentStarted = millis();
   enrolling = true;
-  setStatusMessage("Preparando microfono Capri", uiColorAccentBlue());
+  setStatusMessage("Preparando microfono Capri", uiColorAccentPurple());
 }
 
 LocalVoiceMenu recognizeLocalVoiceMenu() {

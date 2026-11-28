@@ -328,12 +328,13 @@ extern volatile bool uploadTaskResultReady;
 // Display and UI.
 uint16_t uiColorBackground();
 uint16_t uiColorHeader();
+void drawUiHeader(int height);
 uint16_t uiColorPanel();
 uint16_t uiColorUserBubble();
 uint16_t uiColorReplyBubble();
 uint16_t uiColorBubbleShadow();
-uint16_t uiColorAccentBlue();
-uint16_t uiColorAccentPink();
+uint16_t uiColorAccentPurple();
+uint16_t uiColorAccentGreen();
 uint16_t uiColorMutedText();
 void drawChatBackdrop();
 int currentSpeakerVolume();
