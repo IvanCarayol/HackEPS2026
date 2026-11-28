@@ -229,7 +229,7 @@ bool batteryCharging = false;
 bool batteryUsbPresent = false;
 uint16_t batteryVoltageMv = 0;
 uint32_t lastBatteryUpdateMs = 0;
-UiMode uiMode = UI_MODE_CHAT;
+UiMode uiMode = UI_MODE_HOME;
 ChatMessage chatHistory[CHAT_HISTORY_MAX];
 int chatHistoryCount = 0;
 int chatScrollOffset = 0;

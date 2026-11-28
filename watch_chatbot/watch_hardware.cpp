@@ -121,7 +121,7 @@ void unlockScreen() {
   displayDimmed = false;
   setDisplayPowerState(true);
   markUserInteraction();
-  renderChatScreen();
+  renderCurrentUi();
 }
 
 bool ensureMainI2CBus() {
@@ -454,7 +454,8 @@ void handleTouchScroll() {
 
   if (!touchDown) {
     touchDown = true;
-    if (tryOpenWatchMemory(touchPoint.x, touchPoint.y)) {
+    if (appState == STATE_IDLE && isHomeBackTap(touchPoint.x, touchPoint.y)) {
+      showHomeMenu();
       return;
     }
     lastTouchX = touchPoint.x;

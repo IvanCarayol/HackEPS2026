@@ -1085,7 +1085,8 @@ void drawReminderOverlay() {
 }
 
 void updateIdleClockDisplay() {
-  if (screenLocked || appState != STATE_IDLE || statusText.length() > 0) {
+  if (screenLocked || appState != STATE_IDLE || (uiMode == UI_MODE_CHAT && statusText.length() > 0) ||
+      watchMemoryOpen() || reminderOverlay.visible) {
     return;
   }
 
@@ -1101,7 +1102,8 @@ void updateIdleClockDisplay() {
   }
 
   lastRenderedClockMinute = timeInfo.tm_min;
-  renderChatScreen();
+  if (uiMode == UI_MODE_HOME) drawHomeClock();
+  else if (uiMode == UI_MODE_CHAT) renderChatScreen();
 }
 
 void drawChatMessages() {
@@ -1180,16 +1182,14 @@ void renderChatScreen() {
   gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
   drawBatteryIndicator();
   drawStatusBar();
-  drawWatchMemoryButton();
+  if (appState == STATE_IDLE && !reminderOverlay.visible) drawHomeBackButton();
   drawReminderOverlay();
 }
 
 void setStatusMessage(const String& text, uint16_t color) {
   statusText = sanitizeDisplayText(text, false);
   statusColor = color;
-  if (uiMode == UI_MODE_CHAT) {
-    renderChatScreen();
-  }
+  renderCurrentUi();
 }
 
 void showIdlePrompt() {
@@ -1436,13 +1436,21 @@ void renderWiFiPasswordScreen() {
 }
 
 void renderCurrentUi() {
+  if (screenLocked) return;
   if (uiMode == UI_MODE_WIFI_LIST) {
     renderWiFiSelectionScreen();
   } else if (uiMode == UI_MODE_WIFI_PASSWORD) {
     renderWiFiPasswordScreen();
+  } else if (uiMode == UI_MODE_HOME) {
+    if (watchMemoryOpen()) renderWatchMemory();
+    else renderHomeScreen();
   } else {
     renderChatScreen();
+    return;
   }
+  if ((uiMode == UI_MODE_WIFI_LIST || uiMode == UI_MODE_WIFI_PASSWORD) &&
+      !reminderOverlay.visible) drawHomeBackButton();
+  drawReminderOverlay();
 }
 
 void startWiFiSelection() {
@@ -1478,8 +1486,7 @@ bool connectSelectedWifi() {
   const bool connected = connectWiFi(false);
   if (connected) {
     wifiStatusMessage = "WiFi OK";
-    uiMode = UI_MODE_CHAT;
-    showIdlePrompt();
+    showHomeMenu();
     return true;
   }
 
@@ -1490,14 +1497,13 @@ bool connectSelectedWifi() {
 }
 
 void maybeAutoConnectConfiguredWifi() {
-  if (uiMode != UI_MODE_CHAT || appState != STATE_IDLE) {
+  if ((uiMode != UI_MODE_CHAT && uiMode != UI_MODE_HOME) || appState != STATE_IDLE) {
     return;
   }
   if (WiFi.status() == WL_CONNECTED || wifiConnectAttemptInProgress) {
     return;
   }
   if (configuredWifiSsid.length() == 0) {
-    startWiFiSelection();
     return;
   }
   if ((millis() - lastWifiConnectAttemptMs) < WIFI_CONNECT_RETRY_MS) {
@@ -1535,6 +1541,10 @@ bool handleWifiUiTouch() {
       const int x = wifiUiLastX;
       const int y = wifiUiLastY;
       markUserInteraction();
+      if (isHomeBackTap(x, y)) {
+        showHomeMenu();
+        return true;
+      }
 
       if (uiMode == UI_MODE_WIFI_LIST) {
         const int barY = gfx->height() - WIFI_ACTION_BAR_HEIGHT;

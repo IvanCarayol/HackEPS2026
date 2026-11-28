@@ -1,9 +1,17 @@
 # Memoria del reloj
 
-**Memoria** tiene las pestañas **Avisos** y **Pedidos**. Cada pestaña conserva
-hasta diez registros confirmados en la flash interna (NVS). Una vez guardados,
-siguen disponibles después de reiniciar sin Wi-Fi. Las copias locales de la
-versión anterior se pueden seguir consultando.
+El menú principal muestra la hora y abre **Wi-Fi**, **Chat**, **Calendario**
+y **Pedidos**. El calendario marca los días con avisos guardados y permite
+tocar un día para ver sus avisos. Pedidos muestra las compras confirmadas,
+con fecha, granja, lote y reparto por silo. **Menú** vuelve al inicio.
+
+El reloj conserva hasta diez registros por tipo en la microSD, en
+`/watch-memory-a.json` y `/watch-memory-b.json`. Alterna archivos y conserva
+la última versión válida si se interrumpe una escritura. Recupera las copias
+de la versión anterior desde flash y las migra a la SD cuando está disponible.
+Si falla la tarjeta, usa la flash interna como respaldo. Los datos ya guardados
+se pueden consultar después de reiniciar sin Wi-Fi. Apaga el reloj antes de
+retirar la tarjeta, que también contiene el audio y los tonos.
 
 Cuando Brain confirma una creación, Flask añade un bloque versionado al
 `reply`. Brain lo entrega en `X-Reply-Text`, en la misma respuesta que usa
@@ -33,10 +41,11 @@ alarma futura sigue activa en Brain hasta que se cancele allí.
    El script genera `watch_device_config.h` y solo solicita la contraseña
    de la zona Wi-Fi. Un encabezado antiguo `watch_memory_config.h` sigue
    sirviendo para el ID y la Wi-Fi.
-3. Crea y confirma un pedido y un recordatorio mientras hay Wi-Fi. Abre
-   **Memoria** y comprueba sus IDs y fechas. Apaga la zona Wi-Fi, reinicia el
-   reloj y abre ambas pestañas. Evita borrar la flash completa al desplegar
-   si quieres conservar los registros ya guardados.
+3. Abre **Chat**, crea y confirma un pedido y un recordatorio. Desde **Menú**,
+   verifica el aviso en el **Calendario** y el pedido en **Pedidos**. Apaga
+   la zona Wi-Fi, reinicia el reloj con la microSD puesta y vuelve a abrir
+   las dos pantallas. Si quieres conservar la memoria anterior durante la
+   migración, evita borrar la flash completa al desplegar.
 4. Si un mensaje de voz no aparece en ngrok, comprueba en el Monitor serie
    a 115200 baudios `Device ID: raton2` y `HTTP code:`. En el inspector de
    ngrok aparecerán los `POST /agent` que Brain reenvíe.

@@ -3,6 +3,16 @@
 namespace {
 bool chatHistoryClearGestureHandled = false;
 
+void serviceIdleDisplayPower() {
+  updateIdleDisplayPower();
+  if (!screenLocked && appState == STATE_IDLE && !recordButton.isPressed() &&
+      !powerButton.isPressed() && !shouldAvoidSleepForUsb() &&
+      millis() - lastInteractionMs >= DEEP_SLEEP_TIMEOUT_MS) {
+    USBSerial.println("Auto deep sleep");
+    lockScreen();
+  }
+}
+
 bool handleChatHistoryClearGesture() {
   if (chatHistoryClearGestureHandled) {
     // Ignore both releases so neither button performs its regular action.
@@ -58,11 +68,8 @@ void initializeWatchApplication() {
   loadChatHistory();
   if (configuredWifiSsid.length() > 0) {
     startWiFiBackground();
-    uiMode = UI_MODE_CHAT;
-    showIdlePrompt();
-  } else {
-    startWiFiSelection();
   }
+  showHomeMenu();
   markUserInteraction();
 
   if (wokeFromDeepSleepButton) {
@@ -74,14 +81,6 @@ void initializeWatchApplication() {
 void runWatchApplicationLoop() {
   recordButton.update();
   updatePowerButton();
-
-  if (uiMode != UI_MODE_CHAT) {
-    handleWifiUiTouch();
-    serviceBackgroundWiFi();
-    updateBatteryStatus();
-    delay(5);
-    return;
-  }
 
   if (recordButton.pressedEvent) {
     markUserInteraction();
@@ -149,7 +148,7 @@ void runWatchApplicationLoop() {
     return;
   }
 
-  if (handleChatHistoryClearGesture()) {
+  if (uiMode == UI_MODE_CHAT && handleChatHistoryClearGesture()) {
     serviceBackgroundWiFi();
     maybeAutoConnectConfiguredWifi();
     pollReminderIfNeeded();
@@ -160,24 +159,43 @@ void runWatchApplicationLoop() {
 
   if (watchMemoryOpen()) {
     if (powerButton.releasedEvent || recordButton.releasedEvent) {
-      closeWatchMemory();
-      showIdlePrompt();
+      showHomeMenu();
     } else {
       serviceWatchMemory();
     }
     serviceBackgroundWiFi();
     maybeAutoConnectConfiguredWifi();
     pollReminderIfNeeded();
+    if (!reminderOverlay.visible) serviceIdleDisplayPower();
+    delay(5);
+    return;
+  }
+
+  if (uiMode != UI_MODE_CHAT) {
+    if (uiMode == UI_MODE_HOME) {
+      handleHomeTouch();
+      maybeAutoConnectConfiguredWifi();
+      updateIdleClockDisplay();
+    } else {
+      handleWifiUiTouch();
+    }
+    serviceBackgroundWiFi();
+    pollReminderIfNeeded();
+    if (!watchMemoryOpen()) updateBatteryStatus();
+    if (!reminderOverlay.visible) serviceIdleDisplayPower();
     delay(5);
     return;
   }
 
   handleHeldVolumeButtons();
   handleTouchScroll();
-  updateIdleDisplayPower();
   serviceBackgroundWiFi();
   maybeAutoConnectConfiguredWifi();
   pollReminderIfNeeded();
+  if (uiMode != UI_MODE_CHAT || reminderOverlay.visible) {
+    delay(5);
+    return;
+  }
 
   if (recordButton.releasedEvent) {
     const uint32_t heldMs = millis() - buttonPressStartedMs;
@@ -224,15 +242,7 @@ void runWatchApplicationLoop() {
   updateBatteryStatus();
   updateIdleClockDisplay();
 
-  if (!screenLocked &&
-      appState == STATE_IDLE &&
-      !recordButton.isPressed() &&
-      !powerButton.isPressed() &&
-      !shouldAvoidSleepForUsb() &&
-      (millis() - lastInteractionMs) >= DEEP_SLEEP_TIMEOUT_MS) {
-    USBSerial.println("Auto deep sleep");
-    lockScreen();
-  }
+  if (!reminderOverlay.visible) serviceIdleDisplayPower();
 
   delay(5);
 }
