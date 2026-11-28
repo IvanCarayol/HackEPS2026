@@ -104,7 +104,7 @@ def natural_schedule(user_text, now):
 
 def separate_tone(text):
     match = re.search(
-        r"(?:\s+(?:y\s+)?con\s+(?:el\s+)?|(?:^|[,.]\s*))tono\s*"
+        r"(?:\s+(?:y\s+)?con\s+(?:el\s+)?|(?:^|[,.]\s*))(?:tono|etono)\s*"
         r"([\w\s]+?)[.!?]*$",
         text,
         re.IGNORECASE,

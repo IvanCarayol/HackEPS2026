@@ -296,6 +296,13 @@ class MandatoryMatrixTest(unittest.TestCase):
             self.assertIn("12:40", exact["reply"])
             self.assertIn("tono2", exact["reply"])
             self.assertNotIn("con el tono", exact["reply"])
+            recorded = run_agent(ReminderAgent, api,
+                "Avísame dentro de 10 minutos que tengo que vaciar la cuadra con etono 2.", {
+                    "Estado": "REM_CAPTURE",
+                    "Reminder": {"Texto": "Tengo que vaciar la cuadra con etono 2.", "Tono": "tono1"},
+                })
+            self.assertEqual(recorded["agent_state"]["ModelParms"]["Reminder"]["Texto"], "tengo que vaciar la cuadra")
+            self.assertEqual(recorded["agent_state"]["ModelParms"]["Reminder"]["Tono"], "tono2")
         api["create_reminder"].assert_not_called()
 
     def test_reminder_edits_timeout_and_tones(self):
