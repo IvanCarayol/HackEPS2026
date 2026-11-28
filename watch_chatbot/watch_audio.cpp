@@ -1237,13 +1237,15 @@ void stopRecordingAndUpload() {
     return;
   }
 
-  const LocalVoiceMenu localMenu = recognizeLocalVoiceMenu();
-  if (localMenu != LocalVoiceMenu::None) {
+  bool repeatLocalCommand = false;
+  const LocalVoiceMenu localMenu = recognizeLocalVoiceMenu(repeatLocalCommand);
+  if (localMenu != LocalVoiceMenu::None || repeatLocalCommand) {
     SD_MMC.remove(RECORDING_FILE_PATH);
     resetRecordingBuffer();
     appState = STATE_IDLE;
     shutdownAudioForIdle();
-    openLocalVoiceMenu(localMenu);
+    if (repeatLocalCommand) setStatusMessage("Repite el comando local", RGB565_YELLOW);
+    else openLocalVoiceMenu(localMenu);
     return;
   }
 
@@ -1251,6 +1253,7 @@ void stopRecordingAndUpload() {
     playRecordedAudioPreview();
   }
 
+  USBSerial.println("Capri: peticion enviada por el flujo de Brain");
   setStatusMessage("Enviando audio...", RGB565_WHITE);
   startUploadTask();
 }

@@ -384,7 +384,7 @@ const char* localVoiceMenuName(int menu);
 bool localVoiceMenuTrained(int menu);
 void trainLocalVoiceMenus(int menu = -1);
 void cancelLocalVoiceTraining();
-LocalVoiceMenu recognizeLocalVoiceMenu();
+LocalVoiceMenu recognizeLocalVoiceMenu(bool& repeat);
 void openLocalVoiceMenu(LocalVoiceMenu menu);
 void openOrderChart(bool showCost);
 void openFeedPrices();

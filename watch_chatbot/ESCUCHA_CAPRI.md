@@ -31,7 +31,7 @@ BOOT puede interrumpir la reproducción y abrir una nueva grabación.
 - Frase reconocida: una línea `Capri DTW` que termina en `ACTIVACION`,
   seguida de `Grabacion iniciada`. Una línea que termina en `descartada`
   indica que la frase grabada quedó fuera de los límites de ese perfil.
-- Envío del comando: `Capri: comando listo para Brain`,
+- Envío de una petición normal: `Capri: peticion enviada por el flujo de Brain`,
   `Enviando WAV bytes:` y `HTTP code: 200`. Comprueba también que
   `X-Reply-Text` corresponde a una respuesta del agente. En el inspector
   de ngrok, el turno reenviado por Brain aparece como `POST /agent`.
@@ -56,6 +56,11 @@ clara, el reloj abre la pantalla y el Monitor serie muestra
 `Capri: comando local:`. Para probar sin conexión, apaga la zona Wi-Fi y
 di **Abrir calendario** o **Abrir pedidos**. Una frase sin coincidencia
 clara sigue el flujo habitual de Brain.
+
+Si el reloj detecta una coincidencia local cercana o ambigua, pide que
+repitas el comando en vez de enviar ese audio. Al probar BOOT puedes
+grabar la orden sola, o decir **«Oye Capri»**, hacer una pausa breve y
+decir la orden en la misma grabación.
 
 ### Gráficos de pedidos
 
