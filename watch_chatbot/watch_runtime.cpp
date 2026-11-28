@@ -48,6 +48,8 @@ void initializeWatchApplication() {
   }
   USBSerial.print("FW: ");
   USBSerial.println(FIRMWARE_TAG);
+  USBSerial.print("Device ID: ");
+  USBSerial.println(DEVICE_ID);
   USBSerial.print("Wake cause: ");
   USBSerial.println((int)wakeCause);
   initTouchController();

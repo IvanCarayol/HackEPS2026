@@ -18,10 +18,24 @@ conexión. El reloj sigue recibiendo las alarmas de Brain por su vía habitual.
    Define también `WATCH_MEMORY_TOKEN` con un secreto exclusivo para esta
    prueba, distinto del token de Brain. Flask usa `watch_memory.sqlite3` por
    defecto; puedes indicar otra ruta con `WATCH_MEMORY_DB`.
-2. Crea `watch_memory_config.h` al lado del sketch. Este archivo se ignora
-   en Git. Indica la raíz HTTPS de ngrok, sin `/agent` al final ni barra
-   final, el mismo `WATCH_MEMORY_TOKEN` y el certificado raíz PEM de la
-   cadena TLS de ese dominio:
+2. En Windows, ejecuta desde la raíz del repositorio:
+
+   ```powershell
+   ./watch_chatbot/Configurar-Reloj.ps1 -ClockNumber 2
+   ```
+
+   El asistente solicita la URL pública, la contraseña de la zona Wi-Fi y
+   el token de memoria del backend. Verifica TLS y genera
+   `watch_memory_config.h` al lado del sketch. Si ya hay un backend activo,
+   usa su mismo token de memoria. Para reproducir exactamente la compilación
+   en otro portátil también puedes copiar allí el encabezado local por un
+   canal privado. Para arrancar un backend propio desde el asistente, instala
+   primero `requirements.txt`, inicia tu túnel y usa `-RunBackend`.
+
+   Si prefieres crear el archivo a mano, indica la raíz HTTPS de ngrok,
+   sin `/agent` ni barra final, el mismo `WATCH_MEMORY_TOKEN` y el
+   certificado raíz PEM de la cadena TLS de ese dominio. El archivo se
+   ignora en Git:
 
    ```cpp
    #pragma once
@@ -59,8 +73,9 @@ del firmware de la entrega oficial.
 1. Activa los datos móviles y la zona Wi-Fi de Samsung. Espera a que el reloj
    indique que está conectado y graba una frase completa con dos pulsaciones de
    BOOT. Comprueba el texto de estado en el reloj.
-2. En el monitor serie localiza el estado HTTP del envío de audio a Brain. Los
-   errores de Wi-Fi, SD o grabación demasiado corta ocurren antes del envío.
+2. En el monitor serie comprueba `Device ID: raton2` al arrancar y localiza
+   `HTTP code:` tras el envío de audio a Brain. Los errores de Wi-Fi, SD o
+   grabación demasiado corta ocurren antes del envío.
 3. En el PC consulta `/health` en Flask y desde el dominio público, y registra
    de nuevo el dispositivo al cambiar de URL. Busca `POST /agent` en
    `http://127.0.0.1:4040`. El audio llega primero a Brain. Las consultas de
