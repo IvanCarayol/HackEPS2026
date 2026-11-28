@@ -2,6 +2,7 @@
 
 namespace {
 bool chatHistoryClearGestureHandled = false;
+bool bootRecordingRequested = false;
 
 void serviceIdleDisplayPower() {
   updateIdleDisplayPower();
@@ -35,6 +36,10 @@ bool handleChatHistoryClearGesture() {
 }
 }  // namespace
 
+void requestBootRecording() {
+  bootRecordingRequested = true;
+}
+
 void initializeWatchApplication() {
   USBSerial.begin(115200);
   delay(500);
@@ -66,6 +71,7 @@ void initializeWatchApplication() {
   setDisplayPowerState(true);
   loadWiFiCredentials();
   loadChatHistory();
+  loadCapriProfile();
   if (configuredWifiSsid.length() > 0) {
     startWiFiBackground();
   }
@@ -120,8 +126,24 @@ void runWatchApplicationLoop() {
       USBSerial.println("Wake by button");
       unlockScreen();
     }
+    if (screenLocked && !reminderOverlay.visible) serviceCapriListening();
 
     updateBatteryStatus();
+    delay(5);
+    return;
+  }
+
+  const bool shortBootOutsideChat =
+    recordButton.releasedEvent &&
+    (uiMode != UI_MODE_CHAT || watchMemoryOpen() || reminderOverlay.visible) &&
+    millis() - buttonPressStartedMs < BUTTON_VOLUME_HOLD_START_MS;
+  if (appState == STATE_IDLE && (bootRecordingRequested || shortBootOutsideChat)) {
+    bootRecordingRequested = false;
+    if (reminderOverlay.visible) dismissReminderOverlay(true);
+    closeWatchMemory();
+    uiMode = UI_MODE_CHAT;
+    USBSerial.println("BOOT: abre Chat para grabar");
+    startRecording();
     delay(5);
     return;
   }
@@ -158,7 +180,7 @@ void runWatchApplicationLoop() {
   }
 
   if (watchMemoryOpen()) {
-    if (powerButton.releasedEvent || recordButton.releasedEvent) {
+    if (powerButton.releasedEvent) {
       showHomeMenu();
     } else {
       serviceWatchMemory();
@@ -166,13 +188,16 @@ void runWatchApplicationLoop() {
     serviceBackgroundWiFi();
     maybeAutoConnectConfiguredWifi();
     pollReminderIfNeeded();
+    if (!recordButton.isPressed() && !powerButton.isPressed() && !reminderOverlay.visible) {
+      serviceCapriListening();
+    }
     if (!reminderOverlay.visible) serviceIdleDisplayPower();
     delay(5);
     return;
   }
 
   if (uiMode != UI_MODE_CHAT) {
-    if (uiMode == UI_MODE_HOME) {
+    if (uiMode == UI_MODE_HOME || uiMode == UI_MODE_SETTINGS) {
       handleHomeTouch();
       maybeAutoConnectConfiguredWifi();
       updateIdleClockDisplay();
@@ -181,6 +206,9 @@ void runWatchApplicationLoop() {
     }
     serviceBackgroundWiFi();
     pollReminderIfNeeded();
+    if (!recordButton.isPressed() && !powerButton.isPressed() && !reminderOverlay.visible) {
+      serviceCapriListening();
+    }
     if (!watchMemoryOpen()) updateBatteryStatus();
     if (!reminderOverlay.visible) serviceIdleDisplayPower();
     delay(5);
@@ -234,10 +262,13 @@ void runWatchApplicationLoop() {
     captureRecordingChunk();
     if (appState == STATE_UPLOADING) {
       stopRecordingAndUpload();
+    } else {
+      serviceCapriCommand();
     }
   }
 
   processCompletedUpload();
+  if (!recordButton.isPressed() && !powerButton.isPressed()) serviceCapriListening();
 
   updateBatteryStatus();
   updateIdleClockDisplay();

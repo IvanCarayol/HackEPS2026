@@ -1,7 +1,7 @@
 # Memoria del reloj
 
-El menú giratorio muestra la hora y abre **Wi-Fi**, **Chat**, **Calendario**
-y **Pedidos**. Desliza para girar y toca cualquiera de las opciones visibles. El calendario marca los días con avisos guardados y permite
+El menú principal muestra la hora y abre **Wi-Fi**, **Chat**, **Calendario**
+y **Pedidos**. El calendario marca los días con avisos guardados y permite
 tocar un día para ver sus avisos. Pedidos muestra las compras confirmadas,
 con fecha, granja, lote y reparto por silo. **Menú** vuelve al inicio.
 

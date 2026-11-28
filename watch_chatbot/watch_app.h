@@ -149,10 +149,13 @@ enum AppState {
 
 enum UiMode {
   UI_MODE_HOME,
+  UI_MODE_SETTINGS,
   UI_MODE_CHAT,
   UI_MODE_WIFI_LIST,
   UI_MODE_WIFI_PASSWORD,
 };
+
+enum class LocalVoiceMenu { None, Wifi, Chat, Calendar, Orders, Settings };
 
 enum AudioInputCodec {
   AUDIO_INPUT_CODEC_NONE,
@@ -329,10 +332,8 @@ uint16_t uiColorPanel();
 uint16_t uiColorUserBubble();
 uint16_t uiColorReplyBubble();
 uint16_t uiColorBubbleShadow();
-uint16_t uiColorAccent();
-uint16_t uiColorSecondaryAccent();
-uint16_t uiColorSecondarySurface();
-uint16_t uiColorPrimaryText();
+uint16_t uiColorAccentBlue();
+uint16_t uiColorAccentPink();
 uint16_t uiColorMutedText();
 void drawChatBackdrop();
 int currentSpeakerVolume();
@@ -342,17 +343,14 @@ String currentSpainTimeText();
 String sanitizeDisplayText(const String& input, bool keepLineBreaks = true);
 String asciiTextForNativeFont(const String& input);
 void printUiText(const String& text);
-void setUiFont(Arduino_GFX* target, int size);
 String formatReminderScheduleText(const String& rawValue);
 int utf8VisibleLength(const String& value);
 int utf8SafePrefixLength(const String& value, int maxChars);
 void drawBatteryIndicator();
-// Text inset for the 410 x 502 panel. Confirm its clearance on the physical watch.
-constexpr int UI_TEXT_INSET = 24;
 void drawCenteredLine(const String& text, int centerY, uint16_t color, int textSize);
 void useDefaultTextStyle();
-void useUiTextStyle(uint16_t color);
-void useChatTextStyle(uint16_t color);
+void useUiTextStyle(uint16_t color, int32_t bgColor = -1);
+void useChatTextStyle(uint16_t color, int32_t bgColor = -1);
 int splitTextIntoLines(const String& msg, String lines[], int maxLines, int maxCharsPerLine);
 void showMessage(const String& msg, uint16_t color = RGB565_WHITE, int textSize = 3);
 void addChatMessage(const String& text, bool fromUser);
@@ -373,10 +371,23 @@ void serviceWatchMemory();
 void consumeWatchMemoryReply(String& reply);
 void showHomeMenu();
 void renderHomeScreen();
+void renderSettingsScreen();
 void drawHomeClock();
 void handleHomeTouch();
 bool isHomeBackTap(int x, int y);
 void drawHomeBackButton();
+void loadCapriProfile();
+const char* capriSettingState();
+void toggleCapriListening(bool retrain);
+void trainLocalVoiceMenus();
+LocalVoiceMenu recognizeLocalVoiceMenu();
+void openLocalVoiceMenu(LocalVoiceMenu menu);
+void pauseCapriListening();
+void serviceCapriListening();
+void resetCapriCommand();
+void updateCapriCommand(const uint8_t* pcm, size_t bytes);
+void serviceCapriCommand();
+void requestBootRecording();
 void loadWiFiCredentials();
 void saveWiFiCredentials(const String& ssid, const String& password);
 void scanWiFiNetworks();
@@ -449,7 +460,7 @@ bool playWavFileFromSd(const char* filePath, bool updateUi, const String& status
 bool playReminderToneFromSd();
 void serviceReminderToneLoop();
 void cancelRecordingAndDiscard();
-void startRecording();
+void startRecording(bool keepMicrophone = false);
 void captureRecordingChunk();
 void startUploadTask();
 void processCompletedUpload();

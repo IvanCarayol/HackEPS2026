@@ -660,6 +660,13 @@ bool playWavFileFromSd(const char *filePath, bool updateUi, const String& status
       bootAdjusting = false;
       lastBootStepMs = 0;
     } else if (!bootPressed && bootPressedPrev) {
+      if (!bootAdjusting && bootPressedMs && now - bootPressedMs < BUTTON_VOLUME_HOLD_START_MS &&
+          (reminderOverlay.visible || strcmp(filePath, RESPONSE_AUDIO_FILE_PATH) == 0)) {
+        requestBootRecording();
+        USBSerial.println("Reproduccion interrumpida por BOOT");
+        if (stoppedByUser != nullptr) *stoppedByUser = true;
+        break;
+      }
       bootAdjusting = false;
       bootPressedMs = 0;
       lastBootStepMs = 0;
@@ -824,6 +831,7 @@ void cancelRecordingAndDiscard() {
   }
 
   USBSerial.println("Grabacion cancelada por PWR");
+  resetCapriCommand();
   closeRecordingFile();
 
   if (sdCardReady) {
@@ -842,11 +850,13 @@ void flushAudioInput() {
   }
 }
 
-void startRecording() {
+void startRecording(bool keepMicrophone) {
   markUserInteraction();
   if (appState != STATE_IDLE) {
     return;
   }
+  resetCapriCommand();
+  if (!keepMicrophone) pauseCapriListening();
 
   if (!initSdCard()) {
     showAudioErrorAndAllowRetry("Error SD\n" + audioInitStep);
@@ -865,7 +875,7 @@ void startRecording() {
   }
 
   resetRecordingBuffer();
-  flushAudioInput();
+  if (!keepMicrophone) flushAudioInput();
 
   recordingStartedMs = millis();
   lastRecordingProgressLogMs = recordingStartedMs;
@@ -893,6 +903,7 @@ void captureRecordingChunk() {
 
     recordedPcmBytes += bytesWritten;
     pendingFileFlushBytes += bytesWritten;
+    updateCapriCommand(audioScratch, bytesWritten);
 
     if (pendingFileFlushBytes >= RECORDING_FLUSH_INTERVAL_BYTES) {
       recordingFile.flush();
@@ -1199,6 +1210,7 @@ void stopRecordingAndUpload() {
   if (appState != STATE_RECORDING && appState != STATE_UPLOADING) {
     return;
   }
+  resetCapriCommand();
 
   appState = STATE_UPLOADING;
   USBSerial.print("Grabacion finalizada, bytes PCM: ");
@@ -1222,6 +1234,16 @@ void stopRecordingAndUpload() {
     setStatusMessage("Error SD " + audioInitStep, RGB565_RED);
     appState = STATE_IDLE;
     shutdownAudioForIdle();
+    return;
+  }
+
+  const LocalVoiceMenu localMenu = recognizeLocalVoiceMenu();
+  if (localMenu != LocalVoiceMenu::None) {
+    SD_MMC.remove(RECORDING_FILE_PATH);
+    resetRecordingBuffer();
+    appState = STATE_IDLE;
+    shutdownAudioForIdle();
+    openLocalVoiceMenu(localMenu);
     return;
   }
 
