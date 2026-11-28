@@ -1,6 +1,5 @@
 #include "watch_app.h"
-#include "FreeSansBold10pt7b.h"
-#include <cmath>
+#include <cstring>
 #include <memory>
 #include <new>
 
@@ -8,9 +7,13 @@ namespace {
 constexpr const char* menuLabels[] = {"Wi-Fi", "Chat", "Calendario", "Pedidos"};
 constexpr int menuCount = sizeof(menuLabels) / sizeof(menuLabels[0]);
 constexpr int menuSpacing = 76;
-constexpr int wheelRadius = menuSpacing * 3 / 2 + 26;
+constexpr int rowHeight = 64;
+constexpr int wheelRadius = (menuSpacing * 3 + rowHeight) / 2;
+constexpr int tapMargin = 8;
+constexpr int tapTravel = 24;
 constexpr int wheelBandHeight = wheelRadius / 2;
 constexpr uint32_t animationMs = 210;
+constexpr uint32_t frameMs = 28;
 std::unique_ptr<Arduino_Canvas> wheelCanvas;
 int menuSelection = 1;
 int offset = 0;
@@ -40,23 +43,20 @@ static void drawWheelRows(Arduino_GFX* target, int centerY, int offset,
     }
     const int index = wrapItem(menuSelection + row);
     const int inset = 16 + distance * distance / 320;
-    const int y = centerY + position - 26;
-    if (y + 52 <= top || y >= top + height) {
+    const int y = centerY + position - rowHeight / 2;
+    if (y + rowHeight <= top || y >= top + height) {
       continue;
     }
     const int width = target->width() - 2 * inset;
     const bool centered = distance < menuSpacing / 2;
-    const uint16_t color = centered ? uiColorAccentBlue() : uiColorPanel();
-    const uint16_t ink = centered ? uiColorBackground() : uiColorMutedText();
-    target->fillRoundRect(inset, y, width, 52, 24, color);
-    target->setFont(&FreeSansBold10pt7b);
-    target->setTextSize(centered ? 2 : 1);
-    target->setTextWrap(false);
+    const uint16_t color = centered ? uiColorAccent() : uiColorPanel();
+    const uint16_t ink = centered ? uiColorBackground() : uiColorPrimaryText();
+    target->fillRoundRect(inset, y, width, rowHeight, 16, color);
+    constexpr int textSize = 3;
+    setUiFont(target, textSize);
     target->setTextColor(ink);
-    int16_t textX, textY;
-    uint16_t textWidth, textHeight;
-    target->getTextBounds(menuLabels[index], 0, 0, &textX, &textY, &textWidth, &textHeight);
-    target->setCursor(centerX - textWidth / 2 - textX, y + (52 - textHeight) / 2 - textY);
+    const int textWidth = std::strlen(menuLabels[index]) * 6 * textSize;
+    target->setCursor(centerX - textWidth / 2, y + (rowHeight - 8 * textSize) / 2);
     target->print(menuLabels[index]);
   }
 }
@@ -77,12 +77,13 @@ static void drawMenuWheel(int offset) {
 }
 
 void animateWheel(uint32_t now) {
-  if (direction == 0 || now - lastFrame < 16) return;
+  if (direction == 0 || now - lastFrame < frameMs) return;
   lastFrame = now;
   const uint32_t elapsed = now - animationStarted;
-  const float t = static_cast<float>(min(elapsed, animationMs)) / animationMs;
-  const float eased = t * t * (3.0f - 2.0f * t);
-  const int next = std::lround(direction * menuSpacing * (1.0f - eased));
+  constexpr int scale = 256;
+  const int t = min(elapsed, animationMs) * scale / animationMs;
+  const int eased = t * t * (3 * scale - 2 * t) / (scale * scale);
+  const int next = direction * (menuSpacing * (scale - eased) + scale / 2) / scale;
   if (offset != next) {
     offset = next;
     drawMenuWheel(offset);
@@ -96,15 +97,15 @@ void animateWheel(uint32_t now) {
 
 void drawHomeClock() {
   gfx->fillRect(0, 48, gfx->width(), 62, uiColorBackground());
-  drawCenteredLine(currentSpainTimeText(), 58, uiColorAccentBlue(), 5);
+  drawCenteredLine(currentSpainTimeText(), 58, uiColorPrimaryText(), 5);
 }
 
 void renderHomeScreen() {
   if (screenLocked) return;
   gfx->fillScreen(uiColorBackground());
   gfx->fillRect(0, 0, gfx->width(), 48, uiColorHeader());
-  useUiTextStyle(uiColorAccentPink());
-  gfx->setCursor(16, 15);
+  useUiTextStyle(uiColorPrimaryText());
+  gfx->setCursor(UI_TEXT_INSET, 20);
   printUiText("VallChat");
   drawBatteryIndicator();
   drawHomeClock();
@@ -116,8 +117,8 @@ void renderHomeScreen() {
 void drawHomeBackButton() {
   const int x = gfx->width() - 112;
   gfx->fillRoundRect(x, 4, 102, 40, 12, uiColorPanel());
-  useUiTextStyle(uiColorAccentBlue());
-  gfx->setCursor(x + 13, 16);
+  useUiTextStyle(uiColorAccent());
+  gfx->setCursor(x + 13, 20);
   printUiText("< Menú");
 }
 
@@ -172,12 +173,13 @@ void handleHomeTouch() {
     if (wheelCanvas && !wheelCanvas->begin()) wheelCanvas.reset();
     return;
   }
-  if (maxTravel > TOUCH_HOLD_MOVE_TOLERANCE_PX) return;
+  if (maxTravel > tapTravel) return;
+  const int tapX = (startX + lastX) / 2;
+  const int tapY = (startY + lastY) / 2;
   for (int row = -1; row <= 1; ++row) {
-    const int distance = abs(row * menuSpacing);
-    const int inset = 16 + distance * distance / 320;
-    if (abs(lastY - wheelCenter() - row * menuSpacing) > 26 ||
-        lastX < inset || lastX >= gfx->width() - inset) continue;
+    const int rowTop = wheelCenter() + row * menuSpacing - menuSpacing / 2;
+    if (tapY < rowTop || tapY >= rowTop + menuSpacing ||
+        tapX < tapMargin || tapX >= gfx->width() - tapMargin) continue;
     menuSelection = wrapItem(menuSelection + row);
     switch (menuSelection) {
       case 0: startWiFiSelection(); break;

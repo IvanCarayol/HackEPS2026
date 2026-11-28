@@ -1,41 +1,42 @@
 #include "watch_app.h"
+#include "VallChatSans.h"
 
 uint16_t uiColorBackground() {
-  return gfx->color565(9, 20, 23);
+  return gfx->color565(0, 0, 0);
 }
 
 uint16_t uiColorHeader() {
-  return gfx->color565(17, 34, 39);
+  return gfx->color565(16, 16, 16);
 }
 
 uint16_t uiColorPanel() {
-  return gfx->color565(25, 48, 52);
+  return gfx->color565(32, 32, 32);
 }
 
 uint16_t uiColorUserBubble() {
   // These are preblended with the dark chat background to simulate a softer,
   // translucent surface on a display without alpha blending.
-  return gfx->color565(44, 65, 91);
+  return gfx->color565(38, 38, 38);
 }
 
 uint16_t uiColorReplyBubble() {
-  return gfx->color565(28, 66, 59);
+  return gfx->color565(24, 24, 24);
 }
 
 uint16_t uiColorBubbleShadow() {
-  return gfx->color565(3, 7, 18);
+  return gfx->color565(0, 0, 0);
 }
 
-uint16_t uiColorAccentBlue() {
-  return gfx->color565(155, 235, 205);
+uint16_t uiColorAccent() {
+  return gfx->color565(48, 214, 92);
 }
 
-uint16_t uiColorAccentPink() {
-  return gfx->color565(190, 211, 255);
+uint16_t uiColorPrimaryText() {
+  return gfx->color565(255, 255, 255);
 }
 
 uint16_t uiColorMutedText() {
-  return gfx->color565(209, 224, 223);
+  return gfx->color565(210, 210, 210);
 }
 
 void drawChatBackdrop() {
@@ -97,8 +98,8 @@ enum UiGlyphDecoration {
   UI_GLYPH_CEDILLA,
 };
 
-// The built-in Arduino_GFX font is reliable on this display, but only contains
-// ASCII. Keep using it and compose the few Spanish/Catalan marks it lacks.
+// The bundled FreeSans faces contain ASCII. Compose the Spanish/Catalan
+// marks on the same fixed-width cells.
 static int uiNativeTextSize = 1;
 static uint16_t uiNativeTextColor = RGB565_WHITE;
 
@@ -333,7 +334,7 @@ void drawUiGlyphDecoration(int x, int y, UiGlyphDecoration decoration) {
       break;
     case UI_GLYPH_CEDILLA:
       drawUiTextPixel(x + (2 * scale), y + (7 * scale));
-      drawUiTextPixel(x + (3 * scale), y + (8 * scale));
+      drawUiTextPixel(x + (3 * scale), y + (7 * scale));
       break;
     case UI_GLYPH_NONE:
       break;
@@ -484,9 +485,9 @@ void drawBatteryIndicator() {
   const int x = (gfx->width() - BATTERY_WIDGET_WIDTH) / 2;
   const int y = BATTERY_WIDGET_MARGIN;
 
-  const uint16_t widgetColor = gfx->color565(19, 32, 63);
+  const uint16_t widgetColor = gfx->color565(32, 32, 32);
   gfx->fillRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, widgetColor);
-  gfx->drawRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, gfx->color565(40, 75, 120));
+  gfx->drawRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, gfx->color565(96, 96, 96));
 
   String batteryLabel = "--%";
   if (batteryPercent >= 0) {
@@ -496,20 +497,9 @@ void drawBatteryIndicator() {
     batteryLabel += "+";
   }
 
-  uint16_t color = RGB565_WHITE;
-  if (batteryPercent >= 0) {
-    if (batteryPercent <= 20) {
-      color = RGB565_RED;
-    } else if (batteryPercent <= 50) {
-      color = RGB565_YELLOW;
-    } else {
-      color = RGB565_GREEN;
-    }
-  } else if (batteryUsbPresent) {
-    color = RGB565_CYAN;
-  }
+  const uint16_t color = batteryCharging ? uiColorAccent() : uiColorPrimaryText();
 
-  const uint16_t outlineColor = gfx->color565(207, 229, 255);
+  const uint16_t outlineColor = gfx->color565(255, 255, 255);
   const int iconX = x + 4;
   const int iconY = y + 4;
   const int iconW = 32;
@@ -532,76 +522,64 @@ void drawBatteryIndicator() {
     gfx->fillRoundRect(iconX + innerPadding, iconY + innerPadding, fillLevel, iconH - (innerPadding * 2), 2, color);
   }
 
-  if (batteryCharging) {
-    gfx->setTextSize(1);
-    gfx->setTextColor(uiColorAccentBlue());
-    gfx->setCursor(iconX + 11, iconY + 10);
-    gfx->print("+");
-  }
-
-  gfx->setTextSize(2);
+  setUiFont(gfx, 2);
   gfx->setTextColor(color);
-
-  int16_t x1, y1;
-  uint16_t w, h;
-  gfx->getTextBounds(batteryLabel, 0, 0, &x1, &y1, &w, &h);
-
   const int textX = iconX + iconW + capW + 8;
-  const int textY = y + 16;
+  const int textY = y + 4;
 
   gfx->setCursor(textX, textY);
   gfx->print(batteryLabel);
 }
 
 void drawCenteredLine(const String& text, int centerY, uint16_t color, int textSize) {
-  gfx->setFont((const GFXfont *)nullptr);
-  gfx->setTextSize(textSize);
+  const String label = sanitizeDisplayText(text, false);
+  const int availableWidth = gfx->width() - 2 * UI_TEXT_INSET;
+  const int glyphCount = utf8VisibleLength(label);
+  if (availableWidth < 6 || glyphCount == 0) return;
+  textSize = max(1, min(textSize, availableWidth / (6 * glyphCount)));
+  const int visibleChars = min(glyphCount, availableWidth / (6 * textSize));
+  const int x = (gfx->width() - visibleChars * 6 * textSize) / 2;
+  const int y = constrain(centerY, UI_TEXT_INSET, gfx->height() - UI_TEXT_INSET - 8 * textSize);
+
+  setUiFont(gfx, textSize);
   gfx->setTextColor(color);
   gfx->setTextWrap(false);
   uiNativeTextSize = textSize;
   uiNativeTextColor = color;
-
-  int16_t x1, y1;
-  uint16_t w, h;
-  const String measurementText = asciiTextForNativeFont(text);
-  gfx->getTextBounds(measurementText, 0, 0, &x1, &y1, &w, &h);
-
-  int x = (gfx->width() - w) / 2;
-  if (x < 28) {
-    x = 28;
-  }
-
-  gfx->setCursor(x, centerY);
-  printUiText(text);
+  gfx->setCursor(x, y);
+  printUiText(label.substring(0, utf8SafePrefixLength(label, visibleChars)));
 }
 
 
 
+void setUiFont(Arduino_GFX* target, int size) {
+  static const GFXfont* const faces[] = {
+    &VallChatSans1, &VallChatSans2, &VallChatSans3, &VallChatSans4, &VallChatSans5
+  };
+  target->setTextSize(1);
+  target->setFont(faces[constrain(size, 1, 5) - 1]);
+  target->setTextWrap(false);
+}
+
 void useDefaultTextStyle() {
-  gfx->setFont((const GFXfont *)nullptr);
-  gfx->setTextSize(1);
+  setUiFont(gfx, 1);
   gfx->setTextWrap(false);
   gfx->setTextColor(RGB565_WHITE);
   uiNativeTextSize = 1;
   uiNativeTextColor = RGB565_WHITE;
 }
 
-void useUiTextStyle(uint16_t color, int32_t bgColor) {
-  gfx->setFont((const GFXfont *)nullptr);
-  gfx->setTextSize(2);
+void useUiTextStyle(uint16_t color) {
+  setUiFont(gfx, 2);
   gfx->setTextWrap(false);
-  if (bgColor >= 0) {
-    gfx->setTextColor(color, (uint16_t)bgColor);
-  } else {
-    gfx->setTextColor(color);
-  }
+  gfx->setTextColor(color);
   uiNativeTextSize = 2;
   uiNativeTextColor = color;
 }
 
-void useChatTextStyle(uint16_t color, int32_t bgColor) {
-  useUiTextStyle(color, bgColor);
-  gfx->setTextSize(CHAT_TEXT_SIZE);
+void useChatTextStyle(uint16_t color) {
+  useUiTextStyle(color);
+  setUiFont(gfx, CHAT_TEXT_SIZE);
   uiNativeTextSize = CHAT_TEXT_SIZE;
 }
 
@@ -700,11 +678,11 @@ static void drawVallChatStartup() {
   const int x = gfx->width() / 2;
   const int y = gfx->height() / 2 - 45;
   const uint16_t ink = uiColorBackground();
-  const uint16_t mint = uiColorAccentBlue();
+  const uint16_t accent = uiColorAccent();
 
   gfx->fillScreen(ink);
-  gfx->fillRoundRect(x - 56, y - 45, 112, 78, 26, mint);
-  gfx->fillTriangle(x - 35, y + 24, x - 35, y + 49, x - 9, y + 24, mint);
+  gfx->fillRoundRect(x - 56, y - 45, 112, 78, 26, accent);
+  gfx->fillTriangle(x - 35, y + 24, x - 35, y + 49, x - 9, y + 24, accent);
   for (int dot = -1; dot <= 1; ++dot) {
     gfx->fillCircle(x + dot * 22, y - 6, 5, ink);
   }
@@ -733,7 +711,7 @@ void showMessage(const String& msg, uint16_t color, int textSize) {
 
   for (int i = 0; i < lineCount; i++) {
     const int y = startY + i * lineHeight;
-    drawCenteredLine(lines[i], y, color, textSize);
+    drawCenteredLine(lines[i], y, color == RGB565_GREEN ? uiColorAccent() : uiColorPrimaryText(), textSize);
   }
 
   drawBatteryIndicator();
@@ -1025,9 +1003,11 @@ void scrollChatBy(int delta) {
 // The default bitmap glyph advances six pixels per scale unit.
 static void drawUiLabel(const String& text, int x, int y, int width, uint16_t color, int size = 2) {
   useUiTextStyle(color);
-  gfx->setTextSize(size);
+  setUiFont(gfx, size);
   uiNativeTextSize = size;
-  const int maxChars = width / (6 * size);
+  const int right = min(x + width, gfx->width() - UI_TEXT_INSET);
+  x = max(x, UI_TEXT_INSET);
+  const int maxChars = (right - x) / (6 * size);
   if (maxChars < 3) {
     return;
   }
@@ -1041,7 +1021,7 @@ static void drawUiLabel(const String& text, int x, int y, int width, uint16_t co
 
 static void drawChatHeader() {
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
-  drawUiLabel(currentSpainTimeText(), 16, 15, 104, RGB565_WHITE);
+  drawUiLabel(currentSpainTimeText(), UI_TEXT_INSET, 20, 104, RGB565_WHITE);
   drawBatteryIndicator();
   if (appState == STATE_IDLE && !reminderOverlay.visible) drawHomeBackButton();
 }
@@ -1073,13 +1053,13 @@ static void drawVisualFooter(const String& first, const String& second) {
 
 static void drawWorkflow() {
   if (statusText.startsWith("Grabando")) {
-    drawVisualCard("Escuchando", "Habla ahora cerca del reloj.", gfx->color565(255, 184, 194));
+    drawVisualCard("Escuchando", "Habla ahora cerca del reloj.", uiColorPrimaryText());
     drawVisualFooter("BOOT enviar", "PWR cancelar");
   } else if (statusText.startsWith("Enviando") || statusText.startsWith("Audio enviado")) {
-    drawVisualCard("Enviando", "Esperando la respuesta del asistente.", gfx->color565(255, 219, 158));
+    drawVisualCard("Enviando", "Esperando la respuesta del asistente.", uiColorPrimaryText());
 
   } else {
-    drawVisualCard("Revisa el envío", statusText, gfx->color565(255, 184, 194));
+    drawVisualCard("Revisa el envío", statusText, uiColorPrimaryText());
     drawVisualFooter("BOOT reintentar", "Toca Menú para volver");
   }
 }
@@ -1087,21 +1067,21 @@ static void drawWorkflow() {
 void drawStatusBar() {
   String status = singleLineStatus(statusText);
   String action;
-  uint16_t accent = statusColor;
+  uint16_t accent = statusColor == RGB565_GREEN ? uiColorAccent() : uiColorPrimaryText();
 
   if (status.startsWith("Grabando")) {
     action = "BOOT enviar  /  PWR cancelar";
-    accent = gfx->color565(255, 113, 150);
+    accent = uiColorPrimaryText();
   } else if (status.startsWith("Enviando")) {
     action = "Espera un momento";
-    accent = gfx->color565(255, 202, 96);
+    accent = uiColorPrimaryText();
   } else if (status.startsWith("Reproduciendo")) {
     action = "PWR detener audio";
-    accent = uiColorAccentBlue();
+    accent = uiColorAccent();
   } else if (status.length() == 0) {
     status = "Listo para escuchar";
     action = "BOOT para hablar";
-    accent = uiColorAccentBlue();
+    accent = uiColorAccent();
   }
 
   const int x = 12;
@@ -1135,28 +1115,28 @@ void drawReminderOverlay() {
   const int overlayHeight = headerHeight + contentHeight + footerHeight + (hasSchedule ? 20 : 0) + 28;
   const int overlayX = overlayMargin;
   const int overlayY = (gfx->height() - overlayHeight) / 2;
-  const uint16_t panelColor = gfx->color565(52, 44, 34);
-  const uint16_t accentColor = gfx->color565(255, 218, 157);
-  const uint16_t titleColor = gfx->color565(255, 238, 170);
-  const uint16_t scheduleColor = gfx->color565(255, 192, 137);
+  const uint16_t panelColor = uiColorPanel();
+  const uint16_t accentColor = uiColorAccent();
+  const uint16_t titleColor = uiColorPrimaryText();
+  const uint16_t scheduleColor = uiColorPrimaryText();
   const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
 
   gfx->fillRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
   gfx->drawRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, accentColor);
-  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(95, 73, 47));
+  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(48, 48, 48));
   gfx->fillCircle(overlayX + 26, overlayY + 22, 5, accentColor);
 
-  useUiTextStyle(titleColor, gfx->color565(95, 73, 47));
+  useUiTextStyle(titleColor);
   gfx->setCursor(overlayX + 40, overlayY + 26);
   printUiText("Recordatorio");
 
   if (hasSchedule) {
-    useUiTextStyle(scheduleColor, panelColor);
+    useUiTextStyle(scheduleColor);
     gfx->setCursor(overlayX + 18, overlayY + 52);
     printUiText(singleLineStatus(formattedSchedule));
   }
 
-  useUiTextStyle(RGB565_WHITE, panelColor);
+  useUiTextStyle(RGB565_WHITE);
   const int firstTextY = overlayY + (hasSchedule ? 82 : 58);
   if (hasText) {
     for (int i = 0; i < lineCount; i++) {
@@ -1166,7 +1146,7 @@ void drawReminderOverlay() {
   }
 
   const int footerY = overlayY + overlayHeight - 36;
-  gfx->fillRect(overlayX + 12, footerY - 8, overlayWidth - 24, 1, gfx->color565(54, 70, 80));
+  gfx->fillRect(overlayX + 12, footerY - 8, overlayWidth - 24, 1, gfx->color565(96, 96, 96));
   gfx->fillRoundRect(overlayX + 12, footerY, overlayWidth - 24, 26, 8, accentColor);
   drawUiLabel("PWR para cerrar", overlayX + 24, footerY + 5, overlayWidth - 48, uiColorBackground());
 }
@@ -1248,9 +1228,9 @@ void drawChatMessages() {
     if (stripeBottom > stripeTop) {
       const int stripeX = fromUser ? bubbleX + bubbleWidth - 7 : bubbleX + 3;
       gfx->fillRect(stripeX, stripeTop, 4, stripeBottom - stripeTop,
-                    fromUser ? uiColorAccentPink() : uiColorAccentBlue());
+                    fromUser ? uiColorPrimaryText() : uiColorAccent());
     }
-    useChatTextStyle(RGB565_WHITE, bubbleColor);
+    useChatTextStyle(RGB565_WHITE);
 
     for (int lineIndex = 0; lineIndex < lineCount; lineIndex++) {
       const int textX = bubbleX + CHAT_BUBBLE_TEXT_PADDING_X;
@@ -1278,9 +1258,9 @@ void renderChatScreen() {
     if (chatHistoryCount > 0) {
       drawChatMessages();
     } else if (playing) {
-      drawVisualCard("Respuesta", "Escucha al asistente.", uiColorAccentBlue());
+      drawVisualCard("Respuesta", "Escucha al asistente.", uiColorAccent());
     } else {
-      drawVisualCard("Chat", "Pide pienso o programa una alarma con BOOT.", uiColorAccentBlue());
+      drawVisualCard("Chat", "Pide pienso o programa una alarma con BOOT.", uiColorAccent());
     }
     gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(),
                   CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
@@ -1396,15 +1376,15 @@ void renderWiFiSelectionScreen() {
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
   drawBatteryIndicator();
   useDefaultTextStyle();
-  gfx->setTextSize(2);
-  gfx->setTextColor(RGB565_CYAN);
-  gfx->setCursor(12, 34);
+  setUiFont(gfx, 2);
+  gfx->setTextColor(uiColorPrimaryText());
+  gfx->setCursor(UI_TEXT_INSET, 25);
   gfx->print("WiFi / ");
   gfx->print(DEVICE_ID);
 
-  gfx->setTextSize(3);
+  setUiFont(gfx, 2);
   gfx->setTextColor(RGB565_WHITE);
-  gfx->setCursor(14, 64);
+  gfx->setCursor(UI_TEXT_INSET, 53);
   gfx->print("Selecciona WiFi");
 
   for (int i = 0; i < wifiNetworkCount; i++) {
@@ -1413,14 +1393,9 @@ void renderWiFiSelectionScreen() {
     const uint16_t fill = selected ? uiColorReplyBubble() : uiColorPanel();
     gfx->fillRoundRect(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, fill);
     gfx->drawRoundRect(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, RGB565_WHITE);
-    useDefaultTextStyle();
-    gfx->setTextSize(2);
-    gfx->setTextColor(RGB565_WHITE, fill);
-    gfx->setCursor(22, y + 22);
-    gfx->print(asciiTextForNativeFont(trimmedServerMessage(wifiNetworkSsids[i], 20)));
-    gfx->setCursor(gfx->width() - 82, y + 22);
-    gfx->print(String(wifiNetworkRssi[i]));
-    gfx->print(" dBm");
+    const int rssiX = gfx->width() - UI_TEXT_INSET - 84;
+    drawUiLabel(wifiNetworkSsids[i], UI_TEXT_INSET, y + 7, rssiX - UI_TEXT_INSET - 12, RGB565_WHITE);
+    drawUiLabel(String(wifiNetworkRssi[i]) + " dBm", rssiX, y + 7, 84, uiColorMutedText());
   }
 
   const int barY = gfx->height() - WIFI_ACTION_BAR_HEIGHT;
@@ -1429,25 +1404,25 @@ void renderWiFiSelectionScreen() {
 
   const int buttonWidth = (gfx->width() - 30) / 2;
   gfx->fillRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorPanel());
-  gfx->drawRoundRect(10, barY + 8, buttonWidth, 36, 8, RGB565_CYAN);
+  gfx->drawRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorPrimaryText());
   gfx->fillRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorPanel());
-  gfx->drawRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, RGB565_GREEN);
+  gfx->drawRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorAccent());
 
   useDefaultTextStyle();
-  gfx->setTextSize(2);
-  gfx->setTextColor(RGB565_CYAN);
-  gfx->setCursor(26, barY + 31);
+  setUiFont(gfx, 2);
+  gfx->setTextColor(uiColorPrimaryText());
+  gfx->setCursor(UI_TEXT_INSET, barY + 13);
   gfx->print("Reescanear");
-  gfx->setTextColor(RGB565_GREEN);
-  gfx->setCursor(30 + buttonWidth, barY + 31);
+  gfx->setTextColor(uiColorAccent());
+  gfx->setCursor(30 + buttonWidth, barY + 13);
   if (configuredWifiSsid.length() > 0) {
     gfx->print("Usar guardada");
   } else {
     gfx->print("Sin guardada");
   }
 
-  gfx->setTextColor(RGB565_YELLOW);
-  gfx->setCursor(14, barY - 10);
+  gfx->setTextColor(uiColorPrimaryText());
+  gfx->setCursor(UI_TEXT_INSET, barY - 20);
   gfx->print(asciiTextForNativeFont(trimmedServerMessage(wifiStatusMessage, 28)));
 }
 
@@ -1474,48 +1449,45 @@ void renderWiFiPasswordScreen() {
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
   drawBatteryIndicator();
   useDefaultTextStyle();
-  gfx->setTextSize(2);
-  gfx->setTextColor(RGB565_CYAN);
-  gfx->setCursor(12, 34);
+  setUiFont(gfx, 2);
+  gfx->setTextColor(uiColorPrimaryText());
+  gfx->setCursor(UI_TEXT_INSET, 25);
   gfx->print("WiFi / ");
   gfx->print(DEVICE_ID);
 
-  gfx->setTextSize(3);
+  setUiFont(gfx, 3);
   gfx->setTextColor(RGB565_WHITE);
-  gfx->setCursor(14, 64);
+  gfx->setCursor(UI_TEXT_INSET, 64);
   gfx->print("Clave WiFi");
 
-  gfx->setTextSize(2);
-  gfx->setCursor(14, 96);
-  gfx->print("SSID: ");
-  if (wifiSelectedNetworkIndex >= 0 && wifiSelectedNetworkIndex < wifiNetworkCount) {
-    gfx->print(asciiTextForNativeFont(trimmedServerMessage(wifiNetworkSsids[wifiSelectedNetworkIndex], 24)));
-  } else {
-    gfx->print(asciiTextForNativeFont(trimmedServerMessage(configuredWifiSsid, 24)));
-  }
+  setUiFont(gfx, 2);
+  const String& ssid = wifiSelectedNetworkIndex >= 0 && wifiSelectedNetworkIndex < wifiNetworkCount
+      ? wifiNetworkSsids[wifiSelectedNetworkIndex] : configuredWifiSsid;
+  drawUiLabel("SSID: " + ssid, UI_TEXT_INSET, 96, gfx->width() - 2 * UI_TEXT_INSET, RGB565_WHITE);
 
   gfx->fillRoundRect(12, 112, gfx->width() - 24, 44, 8, uiColorPanel());
   gfx->drawRoundRect(12, 112, gfx->width() - 24, 44, 8, RGB565_WHITE);
-  gfx->setCursor(20, 140);
-  gfx->print(maskedPassword(wifiPasswordInput));
+  drawUiLabel(maskedPassword(wifiPasswordInput), UI_TEXT_INSET, 126,
+              gfx->width() - 2 * UI_TEXT_INSET, RGB565_WHITE);
 
-  gfx->setTextColor(RGB565_YELLOW);
-  gfx->setCursor(14, 170);
+  gfx->setTextColor(uiColorPrimaryText());
+  gfx->setCursor(UI_TEXT_INSET, 157);
   gfx->print(asciiTextForNativeFont(trimmedServerMessage(wifiStatusMessage, 28)));
 
-  const int keyboardWidth = gfx->width() - 24;
+  const int keyInset = UI_TEXT_INSET - 8;
+  const int keyboardWidth = gfx->width() - 2 * keyInset;
   for (int row = 0; row < 4; row++) {
     const String rowText = wifiKeyboardRowText(row);
     const int count = rowText.length();
     const int keyWidth = (keyboardWidth - ((count - 1) * WIFI_KEY_GAP)) / count;
     const int y = WIFI_KEYBOARD_TOP + (row * (WIFI_KEY_HEIGHT + WIFI_KEY_GAP));
     for (int col = 0; col < count; col++) {
-      const int x = 12 + (col * (keyWidth + WIFI_KEY_GAP));
+      const int x = keyInset + (col * (keyWidth + WIFI_KEY_GAP));
       gfx->fillRoundRect(x, y, keyWidth, WIFI_KEY_HEIGHT, 6, uiColorPanel());
       gfx->drawRoundRect(x, y, keyWidth, WIFI_KEY_HEIGHT, 6, RGB565_WHITE);
       useDefaultTextStyle();
-      gfx->setTextSize(2);
-      gfx->setTextColor(RGB565_WHITE, uiColorPanel());
+      setUiFont(gfx, 2);
+      gfx->setTextColor(RGB565_WHITE);
       gfx->setCursor(x + (keyWidth / 2) - 6, y + 28);
       gfx->print(rowText[col]);
     }
@@ -1523,17 +1495,17 @@ void renderWiFiPasswordScreen() {
 
   const int actionY = WIFI_KEYBOARD_TOP + (4 * (WIFI_KEY_HEIGHT + WIFI_KEY_GAP)) + 4;
   const int actionCount = 6;
-  const char *labels[actionCount] = {"Redes", "Shift", wifiKeyboardSymbols ? "ABC" : "Sym", "Esp", "<-", "OK"};
-  const uint16_t colors[actionCount] = {RGB565_CYAN, RGB565_YELLOW, RGB565_WHITE, RGB565_WHITE, RGB565_RED, RGB565_GREEN};
+  const char *labels[actionCount] = {"Red", "May", wifiKeyboardSymbols ? "ABC" : "Sym", "Esp", "<-", "OK"};
+  const uint16_t colors[actionCount] = {uiColorPrimaryText(), uiColorPrimaryText(), RGB565_WHITE, RGB565_WHITE, uiColorPrimaryText(), uiColorAccent()};
   const int actionWidth = (gfx->width() - 24 - ((actionCount - 1) * WIFI_KEY_GAP)) / actionCount;
   for (int i = 0; i < actionCount; i++) {
     const int x = 12 + (i * (actionWidth + WIFI_KEY_GAP));
     gfx->fillRoundRect(x, actionY, actionWidth, 42, 6, uiColorPanel());
     gfx->drawRoundRect(x, actionY, actionWidth, 42, 6, colors[i]);
     useDefaultTextStyle();
-    gfx->setTextSize(2);
-    gfx->setTextColor(colors[i], uiColorPanel());
-    gfx->setCursor(x + 8, actionY + 26);
+    setUiFont(gfx, 2);
+    gfx->setTextColor(colors[i]);
+    gfx->setCursor(x + (actionWidth - (int)strlen(labels[i]) * 12) / 2, actionY + 13);
     gfx->print(labels[i]);
   }
 }
@@ -1725,9 +1697,10 @@ bool handleWifiUiTouch() {
           if (row >= 0 && row < 4) {
             const String rowText = wifiKeyboardRowText(row);
             const int count = rowText.length();
-            const int keyWidth = ((gfx->width() - 24) - ((count - 1) * WIFI_KEY_GAP)) / count;
+            const int keyInset = UI_TEXT_INSET - 8;
+            const int keyWidth = (gfx->width() - 2 * keyInset - ((count - 1) * WIFI_KEY_GAP)) / count;
             for (int col = 0; col < count; col++) {
-              const int keyX = 12 + (col * (keyWidth + WIFI_KEY_GAP));
+              const int keyX = keyInset + (col * (keyWidth + WIFI_KEY_GAP));
               if (x >= keyX && x <= (keyX + keyWidth)) {
                 wifiPasswordInput += rowText[col];
                 renderCurrentUi();
