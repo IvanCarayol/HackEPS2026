@@ -55,3 +55,17 @@ clara, el reloj abre la pantalla y el Monitor serie muestra
 `Capri: comando local:`. Para probar sin conexión, apaga la zona Wi-Fi y
 di **Abrir calendario** o **Abrir pedidos**. Una frase sin coincidencia
 clara sigue el flujo habitual de Brain.
+
+### Gráficos de pedidos
+
+Puedes abrir los dos gráficos desde **Pedidos → Gráficos**. Para hacerlo
+por voz, entrena **«Gráfico de kilos»** y **«Gráfico de costes»** en
+**Ajustes → Entrenar comandos**. Si los cinco comandos anteriores ya están
+entrenados, el entrenamiento empieza por los nuevos.
+
+Configura los importes en **Ajustes → Precios por kilo**. Los precios son
+estimaciones en EUR/kg y se guardan en el reloj. La tarta distribuye los
+kilos confirmados por código de pienso y las barras multiplican esos kilos
+por el precio configurado. Los gráficos usan los pedidos guardados en el
+reloj. Un pedido antiguo sin desglose verificable aparece en el recuento
+de pedidos excluidos.

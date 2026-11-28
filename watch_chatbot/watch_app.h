@@ -155,7 +155,7 @@ enum UiMode {
   UI_MODE_WIFI_PASSWORD,
 };
 
-enum class LocalVoiceMenu { None, Wifi, Chat, Calendar, Orders, Settings };
+enum class LocalVoiceMenu { None, Wifi, Chat, Calendar, Orders, Settings, KilosChart, CostChart };
 
 enum AudioInputCodec {
   AUDIO_INPUT_CODEC_NONE,
@@ -382,6 +382,8 @@ void toggleCapriListening(bool retrain);
 void trainLocalVoiceMenus();
 LocalVoiceMenu recognizeLocalVoiceMenu();
 void openLocalVoiceMenu(LocalVoiceMenu menu);
+void openOrderChart(bool showCost);
+void openFeedPrices();
 void pauseCapriListening();
 void serviceCapriListening();
 void resetCapriCommand();

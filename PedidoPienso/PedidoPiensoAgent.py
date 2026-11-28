@@ -199,6 +199,7 @@ class PedidoPiensoAgent:
             "kind": "order", "id": str(order_id), "farm": order["Granja"],
             "date": order["FechaPedido"], "lot": order["LoteGranja"],
             "kilos": sum(line["kilos"] for line in lines),
+            "kg": self.kilos_by_feed(lines),
             "lines": ", ".join(
                 f"{line['pienso']}: {line['kilos']:g} kg / silo {line['silo']}" for line in lines
             ),
@@ -215,7 +216,8 @@ class PedidoPiensoAgent:
                 order_id = scalar(result["pedido"]["pedido_id"])
                 if not order_id:
                     raise ValueError("Falta el identificador del pedido.")
-                accepted.append([order_id, sum(line["kilos"] for line in self.order_lines(part))])
+                lines = self.order_lines(part)
+                accepted.append([order_id, sum(line["kilos"] for line in lines), self.kilos_by_feed(lines)])
             except Exception:
                 parms["PedidosConfirmados"] = accepted
                 parms["Estado"] = "PP_BATCH_UNCERTAIN"
@@ -363,6 +365,13 @@ class PedidoPiensoAgent:
             self.set_message(str(error))
         except (KeyError, ValueError, OSError):
             self.set_message("No he podido consultar esos datos. Inténtalo de nuevo.")
+
+    @staticmethod
+    def kilos_by_feed(lines):
+        totals = defaultdict(float)
+        for line in lines:
+            totals[line["pienso"]] += line["kilos"]
+        return {code: round(quantity, 6) for code, quantity in totals.items()}
 
     @staticmethod
     def order_lines(order):

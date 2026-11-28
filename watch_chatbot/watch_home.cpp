@@ -8,11 +8,12 @@ constexpr int TileHeight = 124;
 constexpr const char* TileLabels[] = {"Wi-Fi", "Chat", "Calendario", "Pedidos"};
 constexpr int SettingsTop = 375;
 constexpr int SettingsHeight = 40;
-constexpr int SettingToggleTop = 116;
-constexpr int SettingTrainTop = 222;
-constexpr int SettingCommandsTop = 316;
-constexpr int SettingRowHeight = 82;
-enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri, TrainCommands };
+constexpr int SettingToggleTop = 108;
+constexpr int SettingTrainTop = 180;
+constexpr int SettingCommandsTop = 252;
+constexpr int SettingPricesTop = 324;
+constexpr int SettingRowHeight = 62;
+enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri, TrainCommands, FeedPrices };
 bool homeTouchDown = false;
 int homeTile = -1;
 
@@ -36,6 +37,7 @@ int tileAt(int x, int y) {
     if (y >= SettingToggleTop && y < SettingToggleTop + SettingRowHeight) return ToggleCapri;
     if (y >= SettingTrainTop && y < SettingTrainTop + SettingRowHeight) return TrainCapri;
     if (y >= SettingCommandsTop && y < SettingCommandsTop + SettingRowHeight) return TrainCommands;
+    if (y >= SettingPricesTop && y < SettingPricesTop + SettingRowHeight) return FeedPrices;
     return NoControl;
   }
   for (int i = 0; i < 4; ++i) {
@@ -86,12 +88,14 @@ void renderSettingsScreen() {
 
   gfx->fillRoundRect(TileMargin, SettingToggleTop, width, SettingRowHeight, 12, uiColorPanel());
   printCentered("Escucha activa", TileMargin, SettingToggleTop + 14, width, 2, RGB565_WHITE);
-  printCentered(capriSettingState(), TileMargin, SettingToggleTop + 46, width, 2, uiColorAccentBlue());
+  printCentered(capriSettingState(), TileMargin, SettingToggleTop + 36, width, 2, uiColorAccentBlue());
 
   gfx->fillRoundRect(TileMargin, SettingTrainTop, width, SettingRowHeight, 12, uiColorPanel());
-  printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 30, width, 2, uiColorAccentPink());
+  printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 22, width, 2, uiColorAccentPink());
   gfx->fillRoundRect(TileMargin, SettingCommandsTop, width, SettingRowHeight, 12, uiColorPanel());
-  printCentered("Entrenar comandos", TileMargin, SettingCommandsTop + 30, width, 2, uiColorAccentPink());
+  printCentered("Entrenar comandos", TileMargin, SettingCommandsTop + 22, width, 2, uiColorAccentPink());
+  gfx->fillRoundRect(TileMargin, SettingPricesTop, width, SettingRowHeight, 12, uiColorPanel());
+  printCentered("Precios por kilo", TileMargin, SettingPricesTop + 22, width, 2, RGB565_WHITE);
   if (!statusText.isEmpty()) {
     printCentered(statusText.substring(0, width / 12), TileMargin, 428, width, 2, statusColor);
   }
@@ -137,6 +141,10 @@ void openLocalVoiceMenu(LocalVoiceMenu menu) {
       pauseCapriListening();
       uiMode = UI_MODE_SETTINGS;
       renderCurrentUi();
+      break;
+    case LocalVoiceMenu::KilosChart:
+    case LocalVoiceMenu::CostChart:
+      openOrderChart(menu == LocalVoiceMenu::CostChart);
       break;
     case LocalVoiceMenu::None:
       break;
@@ -188,6 +196,9 @@ void handleHomeTouch() {
       break;
     case TrainCommands:
       trainLocalVoiceMenus();
+      break;
+    case FeedPrices:
+      openFeedPrices();
       break;
   }
 }

@@ -49,6 +49,8 @@ constexpr MenuCommand MenuCommands[] = {
   {LocalVoiceMenu::Calendar, "Abrir calendario", {"/cmd-cal-a.bin", "/cmd-cal-b.bin"}},
   {LocalVoiceMenu::Orders, "Abrir pedidos", {"/cmd-order-a.bin", "/cmd-order-b.bin"}},
   {LocalVoiceMenu::Settings, "Abrir ajustes", {"/cmd-settings-a.bin", "/cmd-settings-b.bin"}},
+  {LocalVoiceMenu::KilosChart, "Grafico de kilos", {"/cmd-kilos-a.bin", "/cmd-kilos-b.bin"}},
+  {LocalVoiceMenu::CostChart, "Grafico de costes", {"/cmd-cost-a.bin", "/cmd-cost-b.bin"}},
 };
 constexpr int MenuCommandCount = sizeof(MenuCommands) / sizeof(MenuCommands[0]);
 struct StorageSlot {
@@ -462,6 +464,8 @@ void trainLocalVoiceMenus() {
   }
   pauseCapriListening();
   trainingMenu = 0;
+  while (trainingMenu < MenuCommandCount && menuStorage[trainingMenu].slot >= 0) ++trainingMenu;
+  if (trainingMenu == MenuCommandCount) trainingMenu = 0;
   trainingCount = 0;
   enrollmentStarted = millis();
   enrolling = true;

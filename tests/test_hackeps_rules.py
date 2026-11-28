@@ -1,4 +1,5 @@
 import unittest
+import json
 from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal
@@ -124,6 +125,8 @@ class FeedRulesTest(unittest.TestCase):
             api["create_pedido"].assert_not_called()
             done = run_agent(PedidoPiensoAgent, api, "Sí, regístralo", previous=preview["agent_state"])
             self.assertIn("Pedido 18 creado.", done["reply"])
+            event = json.loads(done["reply"].split("[[MEM1:", 1)[1][:-2])
+            self.assertEqual(event["kg"], {"CM-20": 5001.234})
             api["create_pedido"].assert_called_once()
             saved = api["create_pedido"].call_args.kwargs
             self.assertEqual((saved["granja"], saved["lote_granja"], saved["fecha_pedido"]), ("0003", "04", "20261130"))
@@ -289,6 +292,11 @@ class MandatoryMatrixTest(unittest.TestCase):
         self.api["create_pedido"].side_effect = [{"pedido": {"pedido_id": 18}}, {"pedido": {"pedido_id": 19}}]
         confirmed = run_agent(PedidoPiensoAgent, self.api, "Sí", previous=preview["agent_state"])
         self.assertIn("Pedidos creados: 18, 19", confirmed["reply"])
+        event = json.loads(confirmed["reply"].split("[[MEM1:", 1)[1][:-2])
+        self.assertEqual(event["orders"], [
+            ["18", 22001.0, {"CM-20": 22001.0}],
+            ["19", 5000.0, {"CM-20": 3999.0, "CM-21": 1001.0}],
+        ])
         self.assertTrue(confirmed["delete_conversation"])
         self.assertEqual(self.api["create_pedido"].call_count, 2)
 

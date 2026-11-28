@@ -20,6 +20,18 @@ def with_memory_event(reply, event):
             if field in event:
                 event[field] = event[field][:40]
         suffix = packet()
+    if len((reply + suffix).encode("utf-8")) > 401 and event.get("kind") == "order":
+        event.pop("lines", None)
+        suffix = packet()
+    if len((reply + suffix).encode("utf-8")) > 401 and event.get("kind") == "order_batch":
+        parts = [list(part) for part in event["orders"]]
+        event["orders"] = parts
+        for part in parts:
+            if len(part) > 2:
+                part.pop()
+            suffix = packet()
+            if len((reply + suffix).encode("utf-8")) <= 401:
+                break
     if len((reply + suffix).encode("utf-8")) > 401:
         return reply
     return reply + suffix
