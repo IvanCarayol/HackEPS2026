@@ -15,6 +15,7 @@ bool loaded = false;
 bool opened = false;
 bool touched = true;
 bool reminders = true;
+bool orderGraphOpen = false;
 bool confirming = false;
 int selected = 0;
 int calendarYear = 0;
@@ -27,6 +28,8 @@ constexpr int OrderArrowWidth = 52;
 constexpr int OrderArrowOffset = 72;
 constexpr int OrderArrowHeight = 32;
 constexpr int OrderArrowBottomMargin = 22;
+constexpr int OrderGraphButtonWidth = 148;
+constexpr int OrderGraphButtonHeight = 36;
 String status;
 
 int orderArrowLeft(int direction) {
@@ -35,6 +38,14 @@ int orderArrowLeft(int direction) {
 
 int orderArrowTop() {
   return gfx->height() - OrderArrowBottomMargin - OrderArrowHeight;
+}
+
+int orderGraphButtonTop() {
+  return orderArrowTop() - OrderGraphButtonHeight - 14;
+}
+
+int orderGraphButtonLeft() {
+  return (gfx->width() - OrderGraphButtonWidth) / 2;
 }
 
 const char* section() {
@@ -177,6 +188,16 @@ void drawOrderArrow(int direction, const char* label) {
   writeLabel(x + (OrderArrowWidth - 12) / 2, y + 8, label, RGB565_WHITE, 1);
 }
 
+void drawOrderGraphButton(const String& label) {
+  const int x = orderGraphButtonLeft();
+  const int y = orderGraphButtonTop();
+  fillUiRoundedPanel(x, y, OrderGraphButtonWidth, OrderGraphButtonHeight, 8, uiColorPanel());
+  useUiTextStyle(uiColorAccentGreen());
+  gfx->setCursor(gfx->width() / 2 - utf8VisibleLength(label) * 6,
+                 y + (OrderGraphButtonHeight - 16) / 2);
+  printUiText(label);
+}
+
 int reminderDate(JsonObjectConst row) {
   const String stamp = row["scheduled_at"] | "";
   if (stamp.length() < 10 || stamp[4] != '-' || stamp[7] != '-') return 0;
@@ -310,18 +331,10 @@ void drawCalendar() {
   }
 }
 
-void drawOrders() {
+void drawOrderDetails(JsonObjectConst row) {
   const int width = gfx->width();
-  const int height = gfx->height();
   const int chars = (width - 36) / 12;
-  JsonArrayConst rows = memory["orders"].as<JsonArrayConst>();
-  if (rows.size() == 0) {
-    writeLabel(18, 116, "Sin pedidos", uiColorMutedText(), chars);
-    return;
-  }
-  if (selected >= static_cast<int>(rows.size())) selected = rows.size() - 1;
-  JsonObjectConst row = rows[selected];
-  fillUiRoundedPanel(10, 96, width - 20, height - 195, 10, uiColorPanel());
+  fillUiRoundedPanel(10, 96, width - 20, orderGraphButtonTop() - 108, 10, uiColorPanel());
   writeLabel(18, 113, "Pedido " + String(row["id"] | ""), uiColorAccentPurple(), chars);
   writeLabel(18, 146, "Granja " + String(row["farm"] | "") + " / Lote " + String(row["lot"] | ""), RGB565_WHITE, chars);
   String date = row["date"] | "";
@@ -333,11 +346,59 @@ void drawOrders() {
   for (int i = 0; i < 4 && i * chars < static_cast<int>(lines.length()); ++i) {
     writeLabel(18, 222 + 24 * i, lines.substring(i * chars), uiColorMutedText(), chars);
   }
+}
+
+void drawOrderPageNumber(size_t count) {
+  const int center = gfx->width() / 2;
+  const int y = orderArrowTop() + 8;
+  gfx->fillRect(center - 32, y, 64, 16, uiColorBackground());
+  const String pageLabel = String(selected + 1) + "/" + String(count);
+  writeLabel(center - static_cast<int>(pageLabel.length()) * 6, y, pageLabel, RGB565_WHITE, 6);
+}
+
+void drawOrderGraph(JsonObjectConst row) {
+  constexpr int Prices[] = {245, 275, 260, 295};
+  constexpr int PriceScale = 400;
+  constexpr int ChartLeft = 34;
+  constexpr int ChartRight = 376;
+  constexpr int ChartTop = 164;
+  constexpr int ChartBottom = 334;
+  constexpr int BarWidth = 46;
+  constexpr int BarCount = sizeof(Prices) / sizeof(Prices[0]);
+  const int spacing = (ChartRight - ChartLeft) / BarCount;
+
+  fillUiRoundedPanel(18, 72, gfx->width() - 36, 300, 12, uiColorPanel());
+  writeLabel(34, 90, "Precios de ejemplo (EUR/t)", RGB565_WHITE, 28);
+  writeLabel(34, 120, "Pedido " + String(row["id"] | ""), uiColorMutedText(), 28);
+  gfx->fillRect(ChartLeft, ChartBottom, ChartRight - ChartLeft, 2, uiColorMutedText());
+  for (int index = 0; index < BarCount; ++index) {
+    const int center = ChartLeft + spacing * index + spacing / 2;
+    const int barHeight = Prices[index] * (ChartBottom - ChartTop) / PriceScale;
+    const int y = ChartBottom - barHeight;
+    gfx->fillRect(center - BarWidth / 2, y, BarWidth, barHeight,
+                  index % 2 == 0 ? uiColorAccentPurple() : uiColorAccentGreen());
+    writeLabel(center - 18, y - 22, String(Prices[index]), RGB565_WHITE, 3);
+    writeLabel(center - 6, ChartBottom + 12, String(index + 1), uiColorMutedText(), 1);
+  }
+  drawOrderGraphButton("Volver");
+}
+
+void drawOrders() {
+  JsonArrayConst rows = memory["orders"].as<JsonArrayConst>();
+  if (rows.size() == 0) {
+    writeLabel(18, 116, "Sin pedidos", uiColorMutedText(), 30);
+    return;
+  }
+  if (selected >= static_cast<int>(rows.size())) selected = rows.size() - 1;
+  if (orderGraphOpen) {
+    drawOrderGraph(rows[selected]);
+    return;
+  }
+  drawOrderDetails(rows[selected]);
+  drawOrderGraphButton("Gráficas");
   drawOrderArrow(-1, "<");
   drawOrderArrow(1, ">");
-  const String pageLabel = String(selected + 1) + "/" + String(rows.size());
-  writeLabel(width / 2 - static_cast<int>(pageLabel.length()) * 6,
-             orderArrowTop() + 8, pageLabel, RGB565_WHITE, 6);
+  drawOrderPageNumber(rows.size());
 }
 
 void hideSelectedReminder() {
@@ -403,6 +464,7 @@ void openWatchMemory(bool showReminders) {
   opened = true;
   touched = false;
   reminders = showReminders;
+  orderGraphOpen = false;
   confirming = false;
   loadSnapshot();
   if (reminders) {
@@ -462,12 +524,29 @@ void serviceWatchMemory() {
       if (x > width - 60 && selected + 1 < count) ++selected;
       confirming = false;
     }
-  } else if (y >= orderArrowTop() && y < orderArrowTop() + OrderArrowHeight) {
-    const int count = memory["orders"].as<JsonArrayConst>().size();
+  } else {
+    const JsonArrayConst rows = memory["orders"].as<JsonArrayConst>();
+    if (rows.size() == 0) return;
+    const int graphLeft = orderGraphButtonLeft();
+    const int graphTop = orderGraphButtonTop();
+    if (x >= graphLeft && x < graphLeft + OrderGraphButtonWidth &&
+        y >= graphTop && y < graphTop + OrderGraphButtonHeight) {
+      orderGraphOpen = !orderGraphOpen;
+      gfx->fillRect(0, 48, width, height - 48, uiColorBackground());
+      drawOrders();
+      return;
+    }
+    if (orderGraphOpen || y < orderArrowTop() || y >= orderArrowTop() + OrderArrowHeight) return;
     const int previous = orderArrowLeft(-1);
     const int next = orderArrowLeft(1);
+    const int oldSelection = selected;
     if (x >= previous && x < previous + OrderArrowWidth && selected > 0) --selected;
-    if (x >= next && x < next + OrderArrowWidth && selected + 1 < count) ++selected;
+    if (x >= next && x < next + OrderArrowWidth && selected + 1 < static_cast<int>(rows.size())) ++selected;
+    if (selected != oldSelection) {
+      drawOrderDetails(rows[selected]);
+      drawOrderPageNumber(rows.size());
+    }
+    return;
   }
   renderWatchMemory();
 }

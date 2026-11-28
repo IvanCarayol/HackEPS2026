@@ -134,7 +134,6 @@ extern const char *const CHAT_PREF_KEY;
 extern const int WIFI_SCAN_MAX_RESULTS;
 extern const int WIFI_LIST_TOP;
 extern const int WIFI_LIST_ROW_HEIGHT;
-extern const int WIFI_ACTION_BAR_HEIGHT;
 extern const int WIFI_KEYBOARD_TOP;
 extern const int WIFI_KEY_HEIGHT;
 extern const int WIFI_KEY_GAP;

@@ -1065,29 +1065,26 @@ void scrollChatBy(int delta) {
 
 void drawStatusBar() {
   String status = singleLineStatus(statusText);
-  uint16_t barColor = statusColor;
-  if (status.length() == 0) {
-    status = currentSpainTimeText();
-    barColor = uiColorAccentPurple();
-  }
-  const int barWidth = gfx->width() - 24;
-  const int barHeight = 30;
+  const bool showingClock = status.length() == 0;
+  if (showingClock) status = currentSpainTimeText();
+  const uint16_t barColor = showingClock ? RGB565_WHITE : statusColor;
+  const int barWidth = showingClock ? 128 : gfx->width() - 24;
+  const int barHeight = 34;
   const int x = (gfx->width() - barWidth) / 2;
-  const int y = gfx->height() - barHeight - 12;
+  const int y = gfx->height() - barHeight - 16;
 
-  fillUiRoundedPanel(x + 2, y + 3, barWidth, barHeight, 14, uiColorBubbleShadow());
   fillUiRoundedPanel(x, y, barWidth, barHeight, 14, uiColorPanel());
-  gfx->drawRoundRect(x, y, barWidth, barHeight, 14, gfx->color565(106, 79, 133));
-  gfx->fillRoundRect(x + 4, y + 4, 5, barHeight - 8, 2, barColor);
+  if (!showingClock) {
+    fillUiRoundedPanel(x + 4, y + 4, 6, barHeight - 8, 2, barColor);
+  }
 
-  useUiTextStyle(barColor, uiColorPanel());
-
+  useUiTextStyle(barColor);
   int16_t x1, y1;
   uint16_t w, h;
-  const String displayStatus = sanitizeDisplayText(status, false);
+  const String displayStatus = trimmedServerMessage(status, (barWidth - 28) / 12);
   gfx->getTextBounds(asciiTextForNativeFont(displayStatus), 0, 0, &x1, &y1, &w, &h);
-  const int textX = (gfx->width() - w) / 2;
-  const int textY = y + 19;
+  const int textX = x + (barWidth - w) / 2 - x1;
+  const int textY = y + (barHeight - h) / 2 - y1;
 
   gfx->setCursor(textX, textY);
   printUiText(displayStatus);
@@ -1169,7 +1166,7 @@ void updateIdleClockDisplay() {
 
   lastRenderedClockMinute = timeInfo.tm_min;
   if (uiMode == UI_MODE_HOME) drawHomeClock();
-  else if (uiMode == UI_MODE_CHAT) renderChatScreen();
+  else if (uiMode == UI_MODE_CHAT) drawStatusBar();
 }
 
 void drawChatMessages() {
@@ -1354,6 +1351,40 @@ void scanWiFiNetworks() {
   wifiStatusMessage = (wifiNetworkCount > 0) ? "Toca una red" : "Sin redes";
 }
 
+namespace {
+constexpr int WifiListMargin = 20;
+constexpr int WifiRowGap = 6;
+constexpr int WifiActionWidth = 108;
+constexpr int WifiActionHeight = 48;
+constexpr int WifiActionBottomMargin = 40;
+constexpr int WifiActionOutset = 8;
+constexpr int WifiLabelCharWidth = 12;
+constexpr int WifiLabelHeight = 16;
+
+int wifiActionTop() {
+  return gfx->height() - WifiActionBottomMargin - WifiActionHeight;
+}
+
+int wifiActionLeft(bool saved) {
+  const int scanCenter = uiHeaderLeftCenter() - WifiActionOutset;
+  const int center = saved ? gfx->width() - scanCenter : scanCenter;
+  return center - WifiActionWidth / 2;
+}
+
+void drawWifiAction(bool saved, const String& first, const String& second, uint16_t accent) {
+  const int x = wifiActionLeft(saved);
+  const int y = wifiActionTop();
+  fillUiRoundedPanel(x, y, WifiActionWidth, WifiActionHeight, 10, accent);
+  fillUiRoundedPanel(x + 2, y + 2, WifiActionWidth - 4, WifiActionHeight - 4, 8, uiColorPanel());
+  gfx->setTextColor(accent);
+  gfx->setCursor(x + (WifiActionWidth - static_cast<int>(first.length()) * WifiLabelCharWidth) / 2, y + 8);
+  gfx->print(first);
+  gfx->setCursor(x + (WifiActionWidth - static_cast<int>(second.length()) * WifiLabelCharWidth) / 2,
+                 y + 8 + WifiLabelHeight);
+  gfx->print(second);
+}
+}
+
 void renderWiFiSelectionScreen() {
   gfx->fillScreen(uiColorBackground());
   drawUiHeader(CHAT_AREA_TOP);
@@ -1361,56 +1392,40 @@ void renderWiFiSelectionScreen() {
   useDefaultTextStyle();
   gfx->setTextSize(2);
   gfx->setTextColor(uiColorAccentPurple());
-  gfx->setCursor(12, 34);
-  gfx->print("WiFi / ");
-  gfx->print(DEVICE_ID);
+  gfx->setCursor(WifiListMargin, 50);
+  gfx->print(asciiTextForNativeFont(String("WiFi / ") + DEVICE_ID).substring(
+    0, (gfx->width() - 2 * WifiListMargin) / WifiLabelCharWidth
+  ));
 
-  gfx->setTextSize(3);
   gfx->setTextColor(RGB565_WHITE);
-  gfx->setCursor(14, 64);
+  gfx->setCursor(WifiListMargin, 70);
   gfx->print("Selecciona WiFi");
 
   for (int i = 0; i < wifiNetworkCount; i++) {
     const int y = WIFI_LIST_TOP + (i * WIFI_LIST_ROW_HEIGHT);
     const bool selected = (i == wifiSelectedNetworkIndex);
     const uint16_t fill = selected ? uiColorReplyBubble() : uiColorPanel();
-    fillUiRoundedPanel(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, fill);
-    gfx->drawRoundRect(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, RGB565_WHITE);
-    useDefaultTextStyle();
-    gfx->setTextSize(2);
-    gfx->setTextColor(RGB565_WHITE, fill);
-    gfx->setCursor(22, y + 22);
-    gfx->print(asciiTextForNativeFont(trimmedServerMessage(wifiNetworkSsids[i], 20)));
-    gfx->setCursor(gfx->width() - 82, y + 22);
-    gfx->print(String(wifiNetworkRssi[i]));
-    gfx->print(" dBm");
+    const int rowHeight = WIFI_LIST_ROW_HEIGHT - WifiRowGap;
+    fillUiRoundedPanel(WifiListMargin, y, gfx->width() - 2 * WifiListMargin, rowHeight, 8, fill);
+    const String signal = String(wifiNetworkRssi[i]) + " dBm";
+    const int ssidX = WifiListMargin + 12;
+    const int signalX = gfx->width() - WifiListMargin - 12 -
+                        static_cast<int>(signal.length()) * WifiLabelCharWidth;
+    const int textY = y + (rowHeight - WifiLabelHeight) / 2;
+    gfx->setCursor(ssidX, textY);
+    const int ssidChars = (signalX - ssidX - WifiLabelCharWidth) / WifiLabelCharWidth;
+    gfx->print(trimmedServerMessage(asciiTextForNativeFont(wifiNetworkSsids[i]), ssidChars));
+    gfx->setCursor(signalX, textY);
+    gfx->print(signal);
   }
 
-  const int barY = gfx->height() - WIFI_ACTION_BAR_HEIGHT;
-  gfx->fillRect(0, barY, gfx->width(), WIFI_ACTION_BAR_HEIGHT, uiColorHeader());
-  gfx->drawFastHLine(0, barY, gfx->width(), uiColorPanel());
-
-  const int buttonWidth = (gfx->width() - 30) / 2;
-  fillUiRoundedPanel(10, barY + 8, buttonWidth, 36, 8, uiColorPanel());
-  gfx->drawRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorAccentPurple());
-  fillUiRoundedPanel(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorPanel());
-  gfx->drawRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorAccentGreen());
-
-  useDefaultTextStyle();
-  gfx->setTextSize(2);
-  gfx->setTextColor(uiColorAccentPurple());
-  gfx->setCursor(26, barY + 31);
-  gfx->print("Reescanear");
-  gfx->setTextColor(uiColorAccentGreen());
-  gfx->setCursor(30 + buttonWidth, barY + 31);
-  if (configuredWifiSsid.length() > 0) {
-    gfx->print("Usar guardada");
-  } else {
-    gfx->print("Sin guardada");
-  }
+  drawWifiAction(false, "Escanear", "redes", uiColorAccentPurple());
+  const bool hasSavedNetwork = configuredWifiSsid.length() > 0;
+  drawWifiAction(true, hasSavedNetwork ? "Usar" : "Sin", "guardada",
+                 hasSavedNetwork ? uiColorAccentGreen() : uiColorMutedText());
 
   gfx->setTextColor(RGB565_YELLOW);
-  gfx->setCursor(14, barY - 10);
+  gfx->setCursor(WifiListMargin + 12, wifiActionTop() - WifiLabelHeight - 8);
   gfx->print(asciiTextForNativeFont(trimmedServerMessage(wifiStatusMessage, 28)));
 }
 
@@ -1615,12 +1630,11 @@ bool handleWifiUiTouch() {
       }
 
       if (uiMode == UI_MODE_WIFI_LIST) {
-        const int barY = gfx->height() - WIFI_ACTION_BAR_HEIGHT;
-        const int buttonWidth = (gfx->width() - 30) / 2;
-
-        if (y >= WIFI_LIST_TOP && y < barY - 4) {
-          const int index = (y - WIFI_LIST_TOP) / WIFI_LIST_ROW_HEIGHT;
-          if (index >= 0 && index < wifiNetworkCount) {
+        if (x >= WifiListMargin && x < gfx->width() - WifiListMargin && y >= WIFI_LIST_TOP) {
+          const int rowOffset = y - WIFI_LIST_TOP;
+          const int index = rowOffset / WIFI_LIST_ROW_HEIGHT;
+          if (index < wifiNetworkCount &&
+              rowOffset % WIFI_LIST_ROW_HEIGHT < WIFI_LIST_ROW_HEIGHT - WifiRowGap) {
             wifiSelectedNetworkIndex = index;
             wifiPasswordInput = (wifiNetworkSsids[index] == configuredWifiSsid) ? configuredWifiPass : "";
             wifiStatusMessage = "Introduce la clave";
@@ -1630,13 +1644,16 @@ bool handleWifiUiTouch() {
           }
         }
 
-        if (y >= barY + 8 && y <= barY + 44) {
-          if (x >= 10 && x <= (10 + buttonWidth)) {
+        const int actionY = wifiActionTop();
+        if (y >= actionY && y < actionY + WifiActionHeight) {
+          const int scanLeft = wifiActionLeft(false);
+          const int savedLeft = wifiActionLeft(true);
+          if (x >= scanLeft && x < scanLeft + WifiActionWidth) {
             scanWiFiNetworks();
             renderCurrentUi();
             return true;
           }
-          if (x >= (20 + buttonWidth) && x <= (20 + (buttonWidth * 2))) {
+          if (x >= savedLeft && x < savedLeft + WifiActionWidth) {
             if (configuredWifiSsid.length() > 0) {
               wifiSelectedNetworkIndex = -1;
               wifiPasswordInput = configuredWifiPass;
