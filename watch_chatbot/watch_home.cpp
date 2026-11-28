@@ -12,12 +12,23 @@ constexpr int SettingToggleTop = 116;
 constexpr int SettingTrainTop = 222;
 constexpr int SettingCommandsTop = 316;
 constexpr int SettingRowHeight = 82;
+constexpr int MenuButtonWidth = 92;
+constexpr int MenuButtonHeight = 32;
+constexpr int MenuBatteryGap = 20;
 enum Control { NoControl = -1, Wifi, Chat, Calendar, Orders, Settings, Back, ToggleCapri, TrainCapri, TrainCommands };
 bool homeTouchDown = false;
 int homeTile = -1;
 
 int tileWidth() {
   return (gfx->width() - 2 * TileMargin - TileGap) / 2;
+}
+
+int menuButtonLeft() {
+  return (gfx->width() - BATTERY_WIDGET_WIDTH) / 2 + BATTERY_WIDGET_WIDTH + MenuBatteryGap;
+}
+
+int menuButtonTop() {
+  return BATTERY_WIDGET_MARGIN + (BATTERY_WIDGET_HEIGHT - MenuButtonHeight) / 2;
 }
 
 void printCentered(const String& label, int x, int y, int width, int size, uint16_t color) {
@@ -65,13 +76,13 @@ void renderHomeScreen() {
     const int x = TileMargin + (i % 2) * (tileWidth() + TileGap);
     const int y = TileTop + (i / 2) * (TileHeight + TileGap);
     const uint16_t accent = i < 2 ? uiColorAccentPurple() : uiColorAccentGreen();
-    gfx->fillRoundRect(x, y, tileWidth(), TileHeight, 16, uiColorPanel());
-    gfx->drawRoundRect(x, y, tileWidth(), TileHeight, 16, accent);
+    fillUiRoundedPanel(x, y, tileWidth(), TileHeight, 16, accent);
+    fillUiRoundedPanel(x + 2, y + 2, tileWidth() - 4, TileHeight - 4, 14, uiColorPanel());
     printCentered(TileLabels[i], x, y + 51, tileWidth(), 3, RGB565_WHITE);
   }
   const int width = gfx->width() - 2 * TileMargin;
-  gfx->fillRoundRect(TileMargin, SettingsTop, width, SettingsHeight, 12, uiColorPanel());
-  gfx->drawRoundRect(TileMargin, SettingsTop, width, SettingsHeight, 12, uiColorMutedText());
+  fillUiRoundedPanel(TileMargin, SettingsTop, width, SettingsHeight, 12, uiColorMutedText());
+  fillUiRoundedPanel(TileMargin + 2, SettingsTop + 2, width - 4, SettingsHeight - 4, 10, uiColorPanel());
   printCentered("Ajustes", TileMargin, SettingsTop + 12, width, 2, RGB565_WHITE);
   drawHomeClock();
 }
@@ -84,13 +95,13 @@ void renderSettingsScreen() {
   drawHomeBackButton();
   printCentered("Ajustes", 0, 65, gfx->width(), 3, RGB565_WHITE);
 
-  gfx->fillRoundRect(TileMargin, SettingToggleTop, width, SettingRowHeight, 12, uiColorPanel());
+  fillUiRoundedPanel(TileMargin, SettingToggleTop, width, SettingRowHeight, 12, uiColorPanel());
   printCentered("Escucha activa", TileMargin, SettingToggleTop + 14, width, 2, RGB565_WHITE);
   printCentered(capriSettingState(), TileMargin, SettingToggleTop + 46, width, 2, uiColorAccentPurple());
 
-  gfx->fillRoundRect(TileMargin, SettingTrainTop, width, SettingRowHeight, 12, uiColorPanel());
+  fillUiRoundedPanel(TileMargin, SettingTrainTop, width, SettingRowHeight, 12, uiColorPanel());
   printCentered("Entrenar Oye Capri", TileMargin, SettingTrainTop + 30, width, 2, uiColorAccentGreen());
-  gfx->fillRoundRect(TileMargin, SettingCommandsTop, width, SettingRowHeight, 12, uiColorPanel());
+  fillUiRoundedPanel(TileMargin, SettingCommandsTop, width, SettingRowHeight, 12, uiColorPanel());
   printCentered("Entrenar comandos", TileMargin, SettingCommandsTop + 30, width, 2, uiColorAccentGreen());
   if (!statusText.isEmpty()) {
     printCentered(statusText.substring(0, width / 12), TileMargin, 428, width, 2, statusColor);
@@ -98,13 +109,16 @@ void renderSettingsScreen() {
 }
 
 void drawHomeBackButton() {
-  const int x = gfx->width() - 102;
-  gfx->fillRoundRect(x, 8, 92, 32, 8, uiColorPanel());
-  printCentered("Menu", x, 16, 92, 2, uiColorAccentPurple());
+  const int x = menuButtonLeft();
+  const int y = menuButtonTop();
+  fillUiRoundedPanel(x, y, MenuButtonWidth, MenuButtonHeight, 8, uiColorPanel());
+  printCentered("Menu", x, y + 8, MenuButtonWidth, 2, uiColorAccentPurple());
 }
 
 bool isHomeBackTap(int x, int y) {
-  return x >= gfx->width() - 102 && x < gfx->width() - 10 && y >= 8 && y < 40;
+  const int left = menuButtonLeft();
+  const int top = menuButtonTop();
+  return x >= left && x < left + MenuButtonWidth && y >= top && y < top + MenuButtonHeight;
 }
 
 void showHomeMenu() {

@@ -154,7 +154,7 @@ void writeLabel(int x, int y, const String& value, uint16_t color, int maxChars)
 }
 
 void button(int x, int y, int width, const String& label, uint16_t color) {
-  gfx->fillRoundRect(x, y, width, 32, 8, uiColorPanel());
+  fillUiRoundedPanel(x, y, width, 32, 8, uiColorPanel());
   writeLabel(x + 6, y + 8, label, color, (width - 12) / 12);
 }
 
@@ -260,7 +260,7 @@ void drawCalendar() {
     const int y = CalendarTop + (index / 7) * CalendarCellHeight;
     const bool hasReminder = reminderCount(calendarYear * 10000 + calendarMonth * 100 + day) > 0;
     const uint16_t accent = hasReminder ? uiColorAccentGreen() : RGB565_WHITE;
-    if (day == calendarDay) gfx->fillRoundRect(x + 1, y, cellWidth - 4, CalendarCellHeight - 2, 6, uiColorPanel());
+    if (day == calendarDay) fillUiRoundedPanel(x + 1, y, cellWidth - 4, CalendarCellHeight - 2, 6, uiColorPanel());
     writeLabel(x + (day < 10 ? 18 : 12), y + 5, String(day), accent, 2);
     if (hasReminder) gfx->fillCircle(x + cellWidth / 2, y + 24, 2, accent);
   }
@@ -302,7 +302,7 @@ void drawOrders() {
   }
   if (selected >= static_cast<int>(rows.size())) selected = rows.size() - 1;
   JsonObjectConst row = rows[selected];
-  gfx->fillRoundRect(10, 96, width - 20, height - 195, 10, uiColorPanel());
+  fillUiRoundedPanel(10, 96, width - 20, height - 195, 10, uiColorPanel());
   writeLabel(18, 113, "Pedido " + String(row["id"] | ""), uiColorAccentPurple(), chars);
   writeLabel(18, 146, "Granja " + String(row["farm"] | "") + " / Lote " + String(row["lot"] | ""), RGB565_WHITE, chars);
   String date = row["date"] | "";

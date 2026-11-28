@@ -39,16 +39,64 @@ uint16_t uiColorMutedText() {
 }
 
 void drawUiHeader(int height) {
-  // Draw the gradient in wide strips to keep display writes bounded.
-  constexpr int steps = 24;
+  constexpr int rowsPerWrite = 4;
+  static uint16_t pixels[LCD_WIDTH * rowsPerWrite];
+  constexpr int threshold[4][4] = {
+    {0, 8, 2, 10}, {12, 4, 14, 6},
+    {3, 11, 1, 9}, {15, 7, 13, 5}
+  };
   const int width = gfx->width();
-  for (int step = 0; step < steps; ++step) {
-    const int x = step * width / steps;
-    const int right = (step + 1) * width / steps;
-    const int r = 48 - 33 * step / (steps - 1);
-    const int g = 25 + 25 * step / (steps - 1);
-    const int b = 74 - 43 * step / (steps - 1);
-    gfx->fillRect(x, 0, right - x, height, gfx->color565(r, g, b));
+  const int span = width - 1;
+  // Ordered dithering softens the color steps imposed by RGB565.
+  for (int x = 0; x < width; ++x) {
+    const int r = 48 * span - 33 * x;
+    const int g = 25 * span + 25 * x;
+    const int b = 74 * span - 43 * x;
+    for (int row = 0; row < rowsPerWrite; ++row) {
+      const int dither = threshold[row][x % 4] * span;
+      const int red = (r * 2 + dither) / (16 * span);
+      const int green = (g * 4 + dither) / (16 * span);
+      const int blue = (b * 2 + dither) / (16 * span);
+      pixels[row * width + x] = (red << 11) | (green << 5) | blue;
+    }
+  }
+  for (int y = 0; y < height; y += rowsPerWrite) {
+    gfx->draw16bitRGBBitmap(0, y, pixels, width, min(rowsPerWrite, height - y));
+  }
+}
+
+void fillUiRoundedPanel(int x, int y, int width, int height, int radius, uint16_t color) {
+  if (width <= 0 || height <= 0) return;
+  radius = min(radius, min(width, height) / 2);
+
+  // Keep the body continuous and draw the corner bands outside it.
+  const int diameter = 2 * radius;
+  if (height > diameter) {
+    gfx->fillRect(x, y + radius, width, height - diameter, color);
+  }
+  int inset = radius;
+  int bandTop = 0;
+  for (int row = 0; row < radius; ++row) {
+    const int dy = diameter - 2 * row - 1;
+    int nextInset = inset;
+    while (nextInset > 0) {
+      const int dx = diameter - 2 * nextInset + 1;
+      if (dx * dx + dy * dy > diameter * diameter) break;
+      --nextInset;
+    }
+    if (nextInset == inset) continue;
+    if (row > bandTop) {
+      const int bandHeight = row - bandTop;
+      gfx->fillRect(x + inset, y + bandTop, width - 2 * inset, bandHeight, color);
+      gfx->fillRect(x + inset, y + height - row, width - 2 * inset, bandHeight, color);
+    }
+    bandTop = row;
+    inset = nextInset;
+  }
+  if (radius > 0) {
+    const int bandHeight = radius - bandTop;
+    gfx->fillRect(x + inset, y + bandTop, width - 2 * inset, bandHeight, color);
+    gfx->fillRect(x + inset, y + height - radius, width - 2 * inset, bandHeight, color);
   }
 }
 
@@ -501,7 +549,7 @@ void drawBatteryIndicator() {
   const int y = BATTERY_WIDGET_MARGIN;
 
   const uint16_t widgetColor = uiColorPanel();
-  gfx->fillRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, widgetColor);
+  fillUiRoundedPanel(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, widgetColor);
   gfx->drawRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, gfx->color565(106, 79, 133));
 
   String batteryLabel = "--%";
@@ -922,12 +970,12 @@ void fillChatBubbleClipped(
 
   if (visibleHeight <= cornerRadius * 2) {
     const int visibleRadius = min(cornerRadius, visibleHeight / 2);
-    gfx->fillRoundRect(bubbleX, visibleTop, bubbleWidth, visibleHeight, visibleRadius, color);
+    fillUiRoundedPanel(bubbleX, visibleTop, bubbleWidth, visibleHeight, visibleRadius, color);
     return;
   }
 
   if (topVisible && bottomVisible) {
-    gfx->fillRoundRect(bubbleX, bubbleY, bubbleWidth, bubbleBottom - bubbleY, cornerRadius, color);
+    fillUiRoundedPanel(bubbleX, bubbleY, bubbleWidth, bubbleBottom - bubbleY, cornerRadius, color);
     return;
   }
 
@@ -942,12 +990,12 @@ void fillChatBubbleClipped(
     if (bodyBottom > visibleTop) {
       gfx->fillRect(bubbleX, visibleTop, bubbleWidth, bodyBottom - visibleTop, color);
     }
-    gfx->fillRoundRect(bubbleX, roundedBottomTop, bubbleWidth, cornerRadius * 2, cornerRadius, color);
+    fillUiRoundedPanel(bubbleX, roundedBottomTop, bubbleWidth, cornerRadius * 2, cornerRadius, color);
     return;
   }
 
   const int bodyTop = bubbleY + cornerRadius;
-  gfx->fillRoundRect(bubbleX, bubbleY, bubbleWidth, cornerRadius * 2, cornerRadius, color);
+  fillUiRoundedPanel(bubbleX, bubbleY, bubbleWidth, cornerRadius * 2, cornerRadius, color);
   if (visibleBottom > bodyTop) {
     gfx->fillRect(bubbleX, bodyTop, bubbleWidth, visibleBottom - bodyTop, color);
   }
@@ -1023,8 +1071,8 @@ void drawStatusBar() {
   const int x = (gfx->width() - barWidth) / 2;
   const int y = gfx->height() - barHeight - 12;
 
-  gfx->fillRoundRect(x + 2, y + 3, barWidth, barHeight, 14, uiColorBubbleShadow());
-  gfx->fillRoundRect(x, y, barWidth, barHeight, 14, uiColorPanel());
+  fillUiRoundedPanel(x + 2, y + 3, barWidth, barHeight, 14, uiColorBubbleShadow());
+  fillUiRoundedPanel(x, y, barWidth, barHeight, 14, uiColorPanel());
   gfx->drawRoundRect(x, y, barWidth, barHeight, 14, gfx->color565(106, 79, 133));
   gfx->fillRoundRect(x + 4, y + 4, 5, barHeight - 8, 2, barColor);
 
@@ -1067,9 +1115,9 @@ void drawReminderOverlay() {
   const uint16_t scheduleColor = uiColorAccentGreen();
   const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
 
-  gfx->fillRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
+  fillUiRoundedPanel(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
   gfx->drawRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, accentColor);
-  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, uiColorHeader());
+  fillUiRoundedPanel(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, uiColorHeader());
   gfx->fillCircle(overlayX + 26, overlayY + 22, 5, accentColor);
 
   useUiTextStyle(titleColor, uiColorHeader());
@@ -1322,7 +1370,7 @@ void renderWiFiSelectionScreen() {
     const int y = WIFI_LIST_TOP + (i * WIFI_LIST_ROW_HEIGHT);
     const bool selected = (i == wifiSelectedNetworkIndex);
     const uint16_t fill = selected ? uiColorReplyBubble() : uiColorPanel();
-    gfx->fillRoundRect(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, fill);
+    fillUiRoundedPanel(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, fill);
     gfx->drawRoundRect(12, y, gfx->width() - 24, WIFI_LIST_ROW_HEIGHT - 4, 8, RGB565_WHITE);
     useDefaultTextStyle();
     gfx->setTextSize(2);
@@ -1339,9 +1387,9 @@ void renderWiFiSelectionScreen() {
   gfx->drawFastHLine(0, barY, gfx->width(), uiColorPanel());
 
   const int buttonWidth = (gfx->width() - 30) / 2;
-  gfx->fillRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorPanel());
+  fillUiRoundedPanel(10, barY + 8, buttonWidth, 36, 8, uiColorPanel());
   gfx->drawRoundRect(10, barY + 8, buttonWidth, 36, 8, uiColorAccentPurple());
-  gfx->fillRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorPanel());
+  fillUiRoundedPanel(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorPanel());
   gfx->drawRoundRect(20 + buttonWidth, barY + 8, buttonWidth, 36, 8, uiColorAccentGreen());
 
   useDefaultTextStyle();
@@ -1405,7 +1453,7 @@ void renderWiFiPasswordScreen() {
     gfx->print(asciiTextForNativeFont(trimmedServerMessage(configuredWifiSsid, 24)));
   }
 
-  gfx->fillRoundRect(12, 112, gfx->width() - 24, 44, 8, uiColorPanel());
+  fillUiRoundedPanel(12, 112, gfx->width() - 24, 44, 8, uiColorPanel());
   gfx->drawRoundRect(12, 112, gfx->width() - 24, 44, 8, RGB565_WHITE);
   gfx->setCursor(20, 140);
   gfx->print(maskedPassword(wifiPasswordInput));
@@ -1422,7 +1470,7 @@ void renderWiFiPasswordScreen() {
     const int y = WIFI_KEYBOARD_TOP + (row * (WIFI_KEY_HEIGHT + WIFI_KEY_GAP));
     for (int col = 0; col < count; col++) {
       const int x = 12 + (col * (keyWidth + WIFI_KEY_GAP));
-      gfx->fillRoundRect(x, y, keyWidth, WIFI_KEY_HEIGHT, 6, uiColorPanel());
+      fillUiRoundedPanel(x, y, keyWidth, WIFI_KEY_HEIGHT, 6, uiColorPanel());
       gfx->drawRoundRect(x, y, keyWidth, WIFI_KEY_HEIGHT, 6, RGB565_WHITE);
       useDefaultTextStyle();
       gfx->setTextSize(2);
@@ -1439,7 +1487,7 @@ void renderWiFiPasswordScreen() {
   const int actionWidth = (gfx->width() - 24 - ((actionCount - 1) * WIFI_KEY_GAP)) / actionCount;
   for (int i = 0; i < actionCount; i++) {
     const int x = 12 + (i * (actionWidth + WIFI_KEY_GAP));
-    gfx->fillRoundRect(x, actionY, actionWidth, 42, 6, uiColorPanel());
+    fillUiRoundedPanel(x, actionY, actionWidth, 42, 6, uiColorPanel());
     gfx->drawRoundRect(x, actionY, actionWidth, 42, 6, colors[i]);
     useDefaultTextStyle();
     gfx->setTextSize(2);

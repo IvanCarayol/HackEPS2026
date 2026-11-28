@@ -329,6 +329,7 @@ extern volatile bool uploadTaskResultReady;
 uint16_t uiColorBackground();
 uint16_t uiColorHeader();
 void drawUiHeader(int height);
+void fillUiRoundedPanel(int x, int y, int width, int height, int radius, uint16_t color);
 uint16_t uiColorPanel();
 uint16_t uiColorUserBubble();
 uint16_t uiColorReplyBubble();
