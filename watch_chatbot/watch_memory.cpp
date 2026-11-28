@@ -350,10 +350,35 @@ void consumeWatchMemoryReply(String& reply) {
   JsonObjectConst event = document.as<JsonObjectConst>();
   const String id = event["id"] | "";
   const String kind = event["kind"] | "";
+  if (kind == "order_batch" &&
+      (reply.startsWith("Pedidos creados:") || reply.startsWith("Pedidos confirmados:"))) {
+    for (JsonArrayConst part : event["orders"].as<JsonArrayConst>()) {
+      const String partId = part[0] | "";
+      if (partId.isEmpty() || partId.length() > 64 || !part[1].is<float>()) continue;
+      DynamicJsonDocument entry(512);
+      entry["id"] = partId;
+      entry["farm"] = event["farm"].as<String>();
+      entry["date"] = event["date"].as<String>();
+      entry["lot"] = event["lot"].as<String>();
+      entry["kilos"] = part[1].as<float>();
+      remember(entry.as<JsonObjectConst>(), false);
+    }
+    return;
+  }
   if (id.length() == 0 || id.length() > 64) return;
   if (kind == "reminder" && reply == "Recordatorio creado." &&
       event["scheduled_at"].is<const char*>()) {
     remember(event, true);
+  } else if (kind == "reminder_cancel" && reply == "Aviso " + id + " cancelado.") {
+    loadSnapshot();
+    auto rows = memory["reminders"].as<JsonArray>();
+    for (size_t index = 0; index < rows.size(); ++index) {
+      if (rows[index]["id"].as<String>() == id) {
+        rows.remove(index);
+        saveSnapshot();
+        break;
+      }
+    }
   } else if (kind == "order" && reply == "Pedido " + id + " creado." &&
              event["date"].is<const char*>() &&
              event["farm"].is<const char*>() && event["kilos"].is<float>()) {

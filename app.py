@@ -187,8 +187,8 @@ def run_llm_agent(agent, prompt_text):
 
     previous = as_dict(agent.prevState.get("ModelParms"))
     if (
-        previous.get("Estado") in ("PP_CONFIRM", "REM_CONFIRM")
-        and previous.get("Validado") == "Si"
+        (previous.get("Estado") == "REM_CONFIRM_CANCEL"
+         or (previous.get("Estado") in ("PP_CONFIRM", "REM_CONFIRM") and previous.get("Validado") == "Si"))
         and explicit_confirmation(agent.userMessageText)
     ):
         # Una confirmación breve se refiere al resumen mostrado en el turno anterior.

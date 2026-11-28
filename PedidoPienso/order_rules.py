@@ -83,7 +83,7 @@ def resolve(value, rows, code_field, label, name_field=None):
     raise OrderError(f"No encuentro {label} «{scalar(value)}». Indica el código o nombre exacto.")
 
 
-def kilos(value):
+def kilos(value, maximum=27000):
     text = re.sub(r"\s*(?:kg|kilos?|kilogramos?)\.?$", "", scalar(value).lower())
     if len(text) > 80:
         raise OrderError("Indica una cantidad válida en kilos para cada silo.")
@@ -96,7 +96,7 @@ def kilos(value):
         if number is None:
             raise OrderError("Indica una cantidad válida en kilos para cada silo.")
         amount = Decimal(number)
-    if not 0 < float(amount) <= 27000 or amount > 27000:
+    if not 0 < float(amount) < float("inf") or (maximum is not None and amount > maximum):
         raise OrderError("Cada línea debe tener una cantidad positiva de hasta 27.000 kg.")
     return amount
 
@@ -147,6 +147,53 @@ def active_stage(rows):
     return max((row["Etapa"] for row in rows if row["Real"] > 0), default=1)
 
 
+def stage_summary(program):
+    if program["program_type"] != "ENGORDE" or not program["rows"]:
+        return ""
+    stage = active_stage(program["rows"])
+    row = next((item for item in program["rows"] if item["Etapa"] == stage), None)
+    if row is None:
+        raise OrderError("El programa no tiene datos de la etapa actual.")
+    return f"Etapa {stage}, pienso {row['Pienso']}. Pendiente del previsto: {max(0, row['Prevista'] - row['Real']):g} kg."
+
+
+def split_order(order):
+    lines = [
+        (group["Pienso"], line["Silo"], Decimal(line["Kilos"].replace(",", ".")))
+        for group in order["Lineas"] for line in group["LineasPienso"]
+    ]
+    remaining = sum(quantity for _, _, quantity in lines)
+    if remaining <= 27000:
+        return [order]
+
+    targets = []
+    while remaining > 27000:
+        size = min(Decimal(27000), remaining - 5000)
+        targets.append(size)
+        remaining -= size
+    targets.append(remaining)
+
+    parts = []
+    index = 0
+    available = lines[0][2]
+    for size in targets:
+        groups = {}
+        while size:
+            feed, silo, _ = lines[index]
+            take = min(size, available)
+            groups.setdefault(feed, []).append({"Kilos": format(take, "f").replace(".", ","), "Silo": silo})
+            size -= take
+            available -= take
+            if not available:
+                index += 1
+                if index < len(lines):
+                    available = lines[index][2]
+        parts.append({
+            **order, "Lineas": [{"Pienso": feed, "LineasPienso": allocations} for feed, allocations in groups.items()],
+        })
+    return parts
+
+
 def validate_program(program, groups, feeds):
     rows = program["rows"]
     circuit = program["program_type"]
@@ -184,13 +231,15 @@ def validate_program(program, groups, feeds):
 
     for stage, total in requested.items():
         row = by_stage[stage]
-        pending = max(0, row["Prevista"] - row["Real"])
+        planned = Decimal(str(row["Prevista"]))
+        real = Decimal(str(row["Real"]))
+        pending = max(0, planned - real)
         if secondary[stage] > pending:
             raise OrderError(f"En la etapa {stage} solo quedan {pending} kg para piensos secundarios.")
-        maximum = Decimal(row["Prevista"]) * (100 + row["Desvio"]) / 100
-        if row["Real"] + total > maximum:
-            available = max(0, maximum - row["Real"])
-            raise OrderError(f"En la etapa {stage} quedan como máximo {available:g} kg. Corrige los kilos.")
+        maximum = planned * (100 + Decimal(str(row["Desvio"]))) / 100
+        if real + total > maximum:
+            available = max(Decimal(0), maximum - real)
+            raise OrderError(f"En la etapa {stage} quedan como máximo {available.normalize():f} kg. Corrige los kilos.")
 
     if current not in by_stage:
         raise OrderError("Falta la etapa inicial en el programa de alimentación.")
@@ -199,7 +248,7 @@ def validate_program(program, groups, feeds):
         row = by_stage.get(stage)
         if row is None:
             raise OrderError(f"El programa no tiene datos para validar la etapa {stage}.")
-        minimum = Decimal(row["Prevista"]) * (100 - row["DesvioInf"]) / 100
-        remaining = minimum - row["Real"] - requested[stage]
+        minimum = Decimal(str(row["Prevista"])) * (100 - Decimal(str(row["DesvioInf"]))) / 100
+        remaining = minimum - Decimal(str(row["Real"])) - requested[stage]
         if remaining > 0:
-            raise OrderError(f"Faltan {remaining:g} kg en la etapa {stage} para avanzar a la siguiente.")
+            raise OrderError(f"Faltan {remaining.normalize():f} kg en la etapa {stage} para avanzar a la siguiente.")

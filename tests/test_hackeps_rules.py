@@ -217,7 +217,6 @@ class MandatoryMatrixTest(unittest.TestCase):
             (self.order(("CM-20", 1, 5000), lot="06"), "No encuentro lote"),
             (self.order(("CM-21", 1, 5000)), "no está permitido"),
             (self.order(("CE-31", 1, 5000)), "no está permitido"),
-            (self.order(("CM-20", 1, 10000), ("CM-21", 2, 18000)), "27.000"),
             (self.order(("CM-20", 1, 5000), ("CM-21", 2, 0)), "positiva"),
         ]
         for order, expected in cases:
@@ -269,6 +268,74 @@ class MandatoryMatrixTest(unittest.TestCase):
         })
         self.assertTrue(standalone["delete_conversation"])
         self.assertIn("etapa 1", standalone["reply"])
+
+    def test_reports_stage_as_soon_as_farm_is_recognized(self):
+        self.api["get_farm_program"].return_value = {"program": {"program_type": "ENGORDE", "rows": [
+            {"Etapa": 2, "Pienso": "CE-31", "Real": 2100.0, "Prevista": 5000.0},
+        ]}}
+        result = self.preview(self.order())
+        self.assertIn("Etapa 2, pienso CE-31", result["reply"])
+        self.assertIn("2900 kg", result["reply"])
+        self.assertIn("¿Qué pienso", result["reply"])
+        self.assertEqual(result["agent_state"]["ModelParms"]["GranjaInformada"], "0003")
+
+    def test_split_balances_small_remainder_and_requires_confirmation(self):
+        order = self.order(("CM-20", 1, 26000), ("CM-21", 2, 1001))
+        preview = self.preview(order)
+        parts = preview["agent_state"]["ModelParms"]["Partes"]
+        totals = [sum(line["kilos"] for line in PedidoPiensoAgent.order_lines(part)) for part in parts]
+        self.assertEqual(totals, [22001, 5000])
+        self.api["create_pedido"].assert_not_called()
+        self.api["create_pedido"].side_effect = [{"pedido": {"pedido_id": 18}}, {"pedido": {"pedido_id": 19}}]
+        confirmed = run_agent(PedidoPiensoAgent, self.api, "Sí", previous=preview["agent_state"])
+        self.assertIn("Pedidos creados: 18, 19", confirmed["reply"])
+        self.assertTrue(confirmed["delete_conversation"])
+        self.assertEqual(self.api["create_pedido"].call_count, 2)
+
+    def test_split_failure_blocks_repeat(self):
+        preview = self.preview(self.order(("CM-20", 1, 26000), ("CM-21", 2, 1001)))
+        self.api["create_pedido"].side_effect = [{"pedido": {"pedido_id": 18}}, TimeoutError]
+        failed = run_agent(PedidoPiensoAgent, self.api, "Sí", previous=preview["agent_state"])
+        self.assertIn("confirmados: 18", failed["reply"])
+        again = run_agent(PedidoPiensoAgent, self.api, "Sí", previous=failed["agent_state"])
+        self.assertIn("sin verificar", again["reply"])
+        self.assertEqual(self.api["create_pedido"].call_count, 2)
+
+    def test_split_engorde_validates_each_part_against_projected_consumption(self):
+        self.feeds[:] = [
+            {"Pienso": "CE-31", "Descripcion": "Crecimiento", "Etapa": 1, "Medicado": False},
+            {"Pienso": "CE-32", "Descripcion": "Cebo", "Etapa": 2, "Medicado": False},
+        ]
+        rows = [
+            {"Etapa": 1, "Pienso": "CE-31", "Real": 1000.0, "Prevista": 20000.0, "DesvioInf": 25.0, "Desvio": 50.0},
+            {"Etapa": 2, "Pienso": "CE-32", "Real": 0.0, "Prevista": 20000.0, "DesvioInf": 25.0, "Desvio": 50.0},
+        ]
+        self.api["get_farm_program"].return_value = {"program": {"program_type": "ENGORDE", "rows": rows}}
+        preview = self.preview(self.order(("CE-32", 2, 10000), ("CE-31", 1, 20000)))
+        parts = preview["agent_state"]["ModelParms"]["Partes"]
+        self.assertEqual([item["pienso"] for item in PedidoPiensoAgent.order_lines(parts[0])], ["CE-31", "CE-32"])
+        self.assertEqual(rows[0]["Real"], 1000.0)
+        blocked = self.preview(self.order(("CE-32", 2, 20000), ("CE-31", 1, 10000)))
+        self.assertIn("Faltan 4000 kg", blocked["reply"])
+        self.api["create_pedido"].assert_not_called()
+
+    def test_cancel_reminder_selects_unambiguously_and_waits_for_confirmation(self):
+        api = {
+            "list_reminders": Mock(return_value={"reminders": [
+                {"reminder_id": "28", "text": "Vaciar la cuadra", "scheduled_at": "2026-11-28T10:00:00"},
+                {"reminder_id": "29", "text": "Vaciar el silo", "scheduled_at": "2026-11-28T12:00:00"},
+            ]}),
+            "cancel_reminder": Mock(return_value={"updated": True}),
+        }
+        ambiguous = run_agent(ReminderAgent, api, "Cancela el aviso de vaciar", {"Estado": "REM_CANCEL"})
+        self.assertIn("28, 29", ambiguous["reply"])
+        preview = run_agent(ReminderAgent, api, "veintiocho", previous=ambiguous["agent_state"])
+        self.assertIn("¿Confirmas cancelar el aviso 28", preview["reply"])
+        api["cancel_reminder"].assert_not_called()
+        cancelled = run_agent(ReminderAgent, api, "Sí", previous=preview["agent_state"])
+        self.assertIn("Aviso 28 cancelado", cancelled["reply"])
+        self.assertTrue(cancelled["delete_conversation"])
+        api["cancel_reminder"].assert_called_once_with("28")
 
     def test_reminder_transcription_and_cross_agent_phrases(self):
         api = {"create_reminder": Mock()}
