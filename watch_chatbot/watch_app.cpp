@@ -16,10 +16,24 @@ Arduino_GFX *gfx = new Arduino_CO5300(
 );
 Arduino_CO5300 *amoled = static_cast<Arduino_CO5300 *>(gfx);
 
-const char *const DEVICE_ID = "ratonX";
+#if __has_include("watch_memory_config.h")
+#include "watch_memory_config.h"
+#endif
 
-const char *const DEFAULT_WIFI_SSID = "HackEPSX";
-const char *const DEFAULT_WIFI_PASS = "reto.vallcompanysX";
+#ifndef WATCH_DEVICE_ID
+#define WATCH_DEVICE_ID "ratonX"
+#endif
+#ifndef WATCH_WIFI_SSID
+#define WATCH_WIFI_SSID "HackEPSX"
+#endif
+#ifndef WATCH_WIFI_PASS
+#define WATCH_WIFI_PASS "reto.vallcompanysX"
+#endif
+
+const char *const DEVICE_ID = WATCH_DEVICE_ID;
+
+const char *const DEFAULT_WIFI_SSID = WATCH_WIFI_SSID;
+const char *const DEFAULT_WIFI_PASS = WATCH_WIFI_PASS;
 const char *const SERVER_URL = "https://informaticaia.vallcompanys.es/ask";
 
 const char *const FIRMWARE_TAG = "AudioSD32";

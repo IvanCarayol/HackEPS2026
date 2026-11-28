@@ -7,6 +7,8 @@ Run locally:
 """
 
 import logging
+import os
+from hmac import compare_digest
 from agent_input import as_dict, explicit_confirmation, madrid_now
 from urllib.parse import urljoin
 
@@ -18,6 +20,7 @@ from PedidoPienso.PedidoPiensoPrompt import PedidoPiensoPrompt
 from Recordatorios.ReminderAgent import ReminderAgent
 from Recordatorios.ReminderPrompt import ReminderPrompt
 from call_LLM import call_llm_json
+from watch_memory import OrderArchive
 from config import (
     AUTO_REGISTER_ON_STARTUP,
     BRAIN_BASE_URL,
@@ -35,6 +38,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 logger = logging.getLogger("participant_agent")
+order_archive = OrderArchive(os.environ.get("WATCH_MEMORY_DB", "watch_memory.sqlite3"))
 
 
 def build_brain_headers():
@@ -123,7 +127,13 @@ def create_pedido(granja, fecha_pedido, lote_granja, lines, metadata=None, obser
         "observaciones": observaciones or "",
         "metadata": metadata or {},
     }
-    return brain_post("/participant_api/pedidos", payload)
+    result = brain_post("/participant_api/pedidos", payload)
+    if os.environ.get("WATCH_MEMORY_TOKEN"):
+        try:
+            order_archive.save(DEVICE_ID, result["pedido"])
+        except Exception:
+            logger.exception("Brain creó el pedido, pero no se pudo guardar en la memoria local.")
+    return result
 
 
 def list_reminders(include_closed=False, limit=10):
@@ -154,6 +164,64 @@ def cancel_reminder(reminder_id):
         "reminder_id": reminder_id,
     }
     return brain_post("/participant_api/reminders/cancel", payload)
+
+
+def watch_memory_authorized():
+    token = os.environ.get("WATCH_MEMORY_TOKEN", "")
+    authorization = request.headers.get("Authorization", "")
+    return bool(token) and request.headers.get("X-Device-Id") == DEVICE_ID and compare_digest(
+        authorization.encode(), f"Bearer {token}".encode()
+    )
+
+
+@app.get("/watch-memory")
+def watch_memory_snapshot():
+    if not watch_memory_authorized():
+        return jsonify({"error": "Acceso denegado"}), 401
+    try:
+        reminders = list_reminders(include_closed=True, limit=10)["reminders"]
+        hidden = order_archive.hidden_reminders(DEVICE_ID)
+        return jsonify(
+            orders=order_archive.recent(DEVICE_ID),
+            reminders=[
+                {
+                    "id": str(row["reminder_id"]),
+                    "text": (row.get("text") or "")[:120],
+                    "scheduled_at": row["scheduled_at"],
+                    "tone": row.get("tone") or "tono1",
+                    "status": row.get("status", ""),
+                }
+                for row in reminders
+                if str(row["reminder_id"]) not in hidden and row.get("status") != "cancelled"
+            ],
+        )
+    except (requests.RequestException, ValueError, KeyError):
+        logger.warning("No se pudo actualizar la memoria del reloj.")
+        return jsonify({"error": "Memoria temporalmente no disponible"}), 502
+
+
+@app.post("/watch-memory/reminders/cancel")
+def watch_memory_cancel():
+    if not watch_memory_authorized():
+        return jsonify({"error": "Acceso denegado"}), 401
+    payload = request.get_json(silent=True)
+    reminder_id = payload.get("id") if isinstance(payload, dict) else None
+    if not isinstance(reminder_id, str) or not 1 <= len(reminder_id) <= 64:
+        return jsonify({"error": "Identificador inválido"}), 400
+    try:
+        reminders = list_reminders(include_closed=True, limit=10)["reminders"]
+        current = next(
+            (row for row in reminders if str(row["reminder_id"]) == reminder_id), None
+        )
+        if current is None:
+            return jsonify({"error": "Recordatorio no encontrado"}), 404
+        if current.get("status") not in {"dismissed", "cancelled"}:
+            if cancel_reminder(reminder_id).get("updated") is not True:
+                return jsonify({"error": "Brain no confirmó la cancelación"}), 409
+        order_archive.hide_reminder(DEVICE_ID, reminder_id)
+    except requests.RequestException:
+        return jsonify({"error": "Brain no confirmó la cancelación"}), 502
+    return jsonify({"cancelled": True})
 
 
 def build_pedido_pienso_brain_api():

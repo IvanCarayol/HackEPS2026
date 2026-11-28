@@ -1180,6 +1180,7 @@ void renderChatScreen() {
   gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
   drawBatteryIndicator();
   drawStatusBar();
+  drawWatchMemoryButton();
   drawReminderOverlay();
 }
 

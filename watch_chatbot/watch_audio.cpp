@@ -1189,6 +1189,7 @@ void processCompletedUpload() {
   appState = STATE_IDLE;
   shutdownAudioForIdle();
   showIdlePrompt();
+  syncWatchMemoryAfterReply();
 }
 
 void stopRecordingAndUpload() {

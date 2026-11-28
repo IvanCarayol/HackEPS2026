@@ -260,6 +260,7 @@ String reminderTonePathForName(const String& toneName) {
 }
 
 void showReminderOverlay(const String& reminderId, const String& text, const String& scheduledAt, const String& tone) {
+  closeWatchMemory();
   reminderOverlay.visible = true;
   reminderOverlay.reminderId = reminderId;
   reminderOverlay.text = sanitizeDisplayText(text, true);

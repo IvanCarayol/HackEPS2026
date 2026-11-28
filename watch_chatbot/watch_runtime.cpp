@@ -156,6 +156,20 @@ void runWatchApplicationLoop() {
     return;
   }
 
+  if (watchMemoryOpen()) {
+    if (powerButton.releasedEvent || recordButton.releasedEvent) {
+      closeWatchMemory();
+      showIdlePrompt();
+    } else {
+      serviceWatchMemory();
+    }
+    serviceBackgroundWiFi();
+    maybeAutoConnectConfiguredWifi();
+    pollReminderIfNeeded();
+    delay(5);
+    return;
+  }
+
   handleHeldVolumeButtons();
   handleTouchScroll();
   updateIdleDisplayPower();

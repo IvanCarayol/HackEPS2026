@@ -454,6 +454,9 @@ void handleTouchScroll() {
 
   if (!touchDown) {
     touchDown = true;
+    if (tryOpenWatchMemory(touchPoint.x, touchPoint.y)) {
+      return;
+    }
     lastTouchX = touchPoint.x;
     lastTouchY = touchPoint.y;
     touchPressStartX = touchPoint.x;
