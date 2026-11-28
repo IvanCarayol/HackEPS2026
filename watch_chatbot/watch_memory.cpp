@@ -463,6 +463,14 @@ void drawKilosPie(const FeedTotals& totals) {
   double total = 0;
   for (int i = 0; i < totals.count; ++i) total += totals.entries[i].kg;
   constexpr int cx = 112, cy = 235, radius = 78;
+  if (totals.count == 1) {
+    const uint16_t color = graphColor(0);
+    gfx->fillCircle(cx, cy, radius, color);
+    gfx->fillRect(213, 214, 12, 12, color);
+    writeLabel(232, 212, totals.entries[0].code, RGB565_WHITE, 14);
+    writeLabel(232, 242, "100%", RGB565_WHITE, 14);
+    return;
+  }
   const int slices = min(totals.count, 6);
   double used = 0;
   for (int i = 0; i < slices; ++i) {

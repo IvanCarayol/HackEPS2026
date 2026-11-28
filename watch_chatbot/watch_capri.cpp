@@ -61,6 +61,11 @@ StorageSlot wakeStorage;
 StorageSlot menuStorage[MenuCommandCount];
 float menuVariation[MenuCommandCount];
 int trainingMenu = -1;
+
+int nextUntrainedMenu(int start) {
+  while (start < MenuCommandCount && menuStorage[start].slot >= 0) ++start;
+  return start;
+}
 SavedProfile diskProfile;
 Profile profile;
 Profile training;
@@ -280,7 +285,8 @@ void enrolUtterance() {
       return;
     }
     menuVariation[trainingMenu] = profileVariation(training);
-    if (++trainingMenu < MenuCommandCount) {
+    trainingMenu = nextUntrainedMenu(trainingMenu + 1);
+    if (trainingMenu < MenuCommandCount) {
       trainingCount = 0;
       trainingPrompt();
       return;
@@ -397,6 +403,8 @@ void loadCapriProfile() {
           menuVariation[menu] = profileVariation(diskProfile.data);
         }
       }
+      USBSerial.printf("Capri: %s - %s\n", MenuCommands[menu].phrase,
+                       storage.slot >= 0 ? "perfil cargado desde SD" : "sin perfil valido");
     }
   }
   if (wakeStorage.slot >= 0) {
@@ -462,10 +470,13 @@ void trainLocalVoiceMenus() {
     toggleCapriListening(false);
     return;
   }
+  const int next = nextUntrainedMenu(0);
+  if (next == MenuCommandCount) {
+    setStatusMessage("Todos los comandos entrenados", uiColorAccentBlue());
+    return;
+  }
   pauseCapriListening();
-  trainingMenu = 0;
-  while (trainingMenu < MenuCommandCount && menuStorage[trainingMenu].slot >= 0) ++trainingMenu;
-  if (trainingMenu == MenuCommandCount) trainingMenu = 0;
+  trainingMenu = next;
   trainingCount = 0;
   enrollmentStarted = millis();
   enrolling = true;
@@ -509,28 +520,29 @@ LocalVoiceMenu recognizeLocalVoiceMenu() {
   candidate.count = voicedEnd;
   int winner = -1;
   float lowest = 10000, runnerUp = lowest;
-  bool withinLimits = false;
   if (!segmentTooLong && candidate.count >= MinFrames) {
     for (int menu = 0; menu < MenuCommandCount; ++menu) {
       const int slot = menuStorage[menu].slot;
       if (slot < 0 || !readProfileSlot(MenuCommands[menu].files[slot])) continue;
       float best, second;
       nearestSamples(diskProfile.data, best, second);
+      const float spread = menuVariation[menu];
+      if (best > fminf(8.0f, fmaxf(5.5f, spread + 1.5f)) ||
+          second > fminf(9.5f, fmaxf(7.0f, spread + 2.5f))) {
+        continue;
+      }
       const float score = (best + second) / 2;
       if (score < lowest) {
         runnerUp = lowest;
         lowest = score;
         winner = menu;
-        const float spread = menuVariation[menu];
-        withinLimits = best <= fminf(8.0f, fmaxf(5.5f, spread + 1.5f)) &&
-                       second <= fminf(9.5f, fmaxf(7.0f, spread + 2.5f));
       } else if (score < runnerUp) {
         runnerUp = score;
       }
     }
   }
   resetSegment();
-  if (winner < 0 || !withinLimits || runnerUp - lowest < 1.5f) return LocalVoiceMenu::None;
+  if (winner < 0 || runnerUp - lowest < 1.5f) return LocalVoiceMenu::None;
   USBSerial.printf("Capri: comando local: %s (%.1f)\n", MenuCommands[winner].phrase, lowest);
   return MenuCommands[winner].menu;
 }
