@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from agent_input import as_dict, explicit_confirmation, is_exit, scalar
+from watch_reply import with_memory_event
 from .order_rules import OrderError, delivery_date, kilos, resolve, validate_program
 
 
@@ -37,6 +38,7 @@ class PedidoPiensoAgent:
         self.prevState = self.load_previous_state()
         self.chatGPTResponse = self.prevState
         self.delete_conversation_requested = False
+        self.memory_event = None
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -159,6 +161,16 @@ class PedidoPiensoAgent:
             parms["Validado"] = "No"
             self.set_message("No he podido comprobar si se creó el pedido. Compruébalo antes de volver a pedirlo.")
             return
+        order = parms["Pedido"][0]
+        lines = self.order_lines(order)
+        self.memory_event = {
+            "kind": "order", "id": str(order_id), "farm": order["Granja"],
+            "date": order["FechaPedido"], "lot": order["LoteGranja"],
+            "kilos": sum(line["kilos"] for line in lines),
+            "lines": ", ".join(
+                f"{line['pienso']}: {line['kilos']:g} kg / silo {line['silo']}" for line in lines
+            ),
+        }
         parms["Validado"] = "No"
         self.set_message(f"Pedido {order_id} creado.")
         self.end_conversation()
@@ -255,7 +267,9 @@ class PedidoPiensoAgent:
         reply_text = (self.chatGPTResponse.get("Message_text") or "").strip()
         reply_voice = (self.chatGPTResponse.get("Message_voice") or reply_text).strip()
         return {
-            "reply": reply_text or "No tengo una respuesta valida ahora mismo.",
+            "reply": with_memory_event(
+                reply_text or "No tengo una respuesta valida ahora mismo.", self.memory_event
+            ),
             "voice_reply": reply_voice or reply_text,
             "delete_conversation": self.delete_conversation_requested,
             "agent_state": self.chatGPTResponse,

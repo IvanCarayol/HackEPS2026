@@ -260,6 +260,7 @@ String reminderTonePathForName(const String& toneName) {
 }
 
 void showReminderOverlay(const String& reminderId, const String& text, const String& scheduledAt, const String& tone) {
+  closeWatchMemory();
   reminderOverlay.visible = true;
   reminderOverlay.reminderId = reminderId;
   reminderOverlay.text = sanitizeDisplayText(text, true);
@@ -272,7 +273,7 @@ void showReminderOverlay(const String& reminderId, const String& text, const Str
   }
 
   markUserInteraction();
-  renderChatScreen();
+  renderCurrentUi();
   playReminderToneFromSd();
   lastReminderTonePlayedMs = millis();
   postReminderAction(REMINDER_SHOWN_PATH, reminderOverlay.reminderId);
@@ -299,7 +300,7 @@ void dismissReminderOverlay(bool notifyServer) {
 }
 
 void pollReminderIfNeeded() {
-  if (uiMode != UI_MODE_CHAT || configuredWifiSsid.length() == 0) {
+  if (configuredWifiSsid.length() == 0) {
     return;
   }
   if (appState != STATE_IDLE || uploadTaskRunning) {

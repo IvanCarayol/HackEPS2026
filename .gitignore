@@ -18,3 +18,6 @@ compile_stderr_bg.txt
 *.old
 Thumbs.db
 .DS_Store
+watch_memory.sqlite3*
+watch_chatbot/watch_memory_config.h
+watch_chatbot/watch_device_config.h

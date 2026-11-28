@@ -11,7 +11,7 @@ BRAIN_TOKEN = os.environ.get("BRAIN_TOKEN", "")
 
 # Identificador del reloj asignado a este grupo
 # NECESARIO MODIFICAR
-DEVICE_ID = "raton2"
+DEVICE_ID = os.environ.get("DEVICE_ID", "raton2")
 
 # Puerto local donde correra Flask
 # MODIFICAR SOLO EN CASO DE QUE EL PUERTO 5000 ESTE OCUPADO EN LA MAQUINA DONDE CORRE VUESTRO CÓDIGO LOCAL

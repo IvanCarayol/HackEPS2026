@@ -1,8 +1,4 @@
 #include "watch_app.h"
-#include "FreeSansBold10pt7b.h"
-#include <cmath>
-#include <memory>
-#include <new>
 
 uint16_t uiColorBackground() {
   return gfx->color565(9, 20, 23);
@@ -987,25 +983,6 @@ void clampChatScrollOffset() {
 }
 
 namespace {
-enum class VisualPage { Menu, Feed, Reminders, Chat };
-const VisualPage menuPages[] = {VisualPage::Feed, VisualPage::Reminders, VisualPage::Chat};
-const char* const menuLabels[] = {"Pedir pienso", "Recordatorios", "Historial"};
-constexpr int menuCount = sizeof(menuPages) / sizeof(menuPages[0]);
-constexpr int menuSpacing = 76;
-constexpr uint32_t menuAnimationMs = 210;
-constexpr uint32_t menuFrameIntervalMs = 16;
-constexpr int wheelRadius = menuSpacing * 3 / 2 + 26;
-constexpr int wheelBandHeight = wheelRadius / 2;
-std::unique_ptr<Arduino_Canvas> wheelCanvas;
-VisualPage visualPage = VisualPage::Menu;
-int menuSelection = 0;
-int menuDirection = 0;
-uint32_t menuAnimationStarted = 0;
-uint32_t menuLastFrame = 0;
-int lastMenuOffset = 0;
-bool visualTouchPending = false;
-bool visualTouchSwiped = false;
-
 bool showWorkflowStage() {
   return statusText.startsWith("Grabando") || statusText.startsWith("Enviando") ||
          statusText.startsWith("Audio enviado") || statusText.startsWith("Reproduciendo") ||
@@ -1018,17 +995,6 @@ void scrollChatHistoryPage() {
 }
 
 void scrollChatBy(int delta) {
-  visualTouchSwiped = true;
-  if (visualPage != VisualPage::Chat) {
-    if (visualPage == VisualPage::Menu && !showWorkflowStage() && menuDirection == 0) {
-      menuDirection = delta > 0 ? -1 : 1;
-      menuSelection = (menuSelection + menuDirection + menuCount) % menuCount;
-      menuAnimationStarted = millis();
-      menuLastFrame = menuAnimationStarted;
-      lastMenuOffset = menuDirection * menuSpacing;
-    }
-    return;
-  }
   if (chatHistoryCount <= 0) {
     setStatusMessage("No hay historial", RGB565_YELLOW);
     return;
@@ -1075,10 +1041,9 @@ static void drawUiLabel(const String& text, int x, int y, int width, uint16_t co
 
 static void drawChatHeader() {
   gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
-  drawUiLabel(visualPage == VisualPage::Menu && !showWorkflowStage() ? "VallChat" : "< Menú",
-              16, 15, 120, uiColorAccentPink());
+  drawUiLabel(currentSpainTimeText(), 16, 15, 104, RGB565_WHITE);
   drawBatteryIndicator();
-  drawUiLabel(currentSpainTimeText(), gfx->width() - 90, 15, 78, RGB565_WHITE);
+  if (appState == STATE_IDLE && !reminderOverlay.visible) drawHomeBackButton();
 }
 
 static void drawLabelLines(const String& text, int x, int y, int width,
@@ -1087,54 +1052,6 @@ static void drawLabelLines(const String& text, int x, int y, int width,
   const int count = splitTextIntoLines(text, lines, 3, width / (size * 6));
   for (int i = 0; i < count; ++i) {
     drawUiLabel(lines[i], x, y + i * (size * 10), width, color, size);
-  }
-}
-
-static void drawWheelRows(Arduino_GFX* target, int centerY, int offset,
-                          int top, int height) {
-  const int centerX = target->width() / 2;
-  target->fillRect(0, top, target->width(), height, uiColorBackground());
-  for (int row = -2; row <= 2; ++row) {
-    const int position = row * menuSpacing + offset;
-    const int distance = abs(position);
-    if (distance > (menuSpacing * 3) / 2) {
-      continue;
-    }
-    const int index = (menuSelection + row + menuCount) % menuCount;
-    const int inset = 16 + distance * distance / 320;
-    const int y = centerY + position - 26;
-    if (y + 52 <= top || y >= top + height) {
-      continue;
-    }
-    const int width = target->width() - 2 * inset;
-    const bool centered = distance < menuSpacing / 2;
-    const uint16_t color = centered ? uiColorAccentBlue() : uiColorPanel();
-    const uint16_t ink = centered ? uiColorBackground() : uiColorMutedText();
-    target->fillRoundRect(inset, y, width, 52, 24, color);
-    target->setFont(&FreeSansBold10pt7b);
-    target->setTextSize(centered ? 2 : 1);
-    target->setTextWrap(false);
-    target->setTextColor(ink);
-    int16_t textX, textY;
-    uint16_t textWidth, textHeight;
-    target->getTextBounds(menuLabels[index], 0, 0, &textX, &textY, &textWidth, &textHeight);
-    target->setCursor(centerX - textWidth / 2 - textX, y + (52 - textHeight) / 2 - textY);
-    target->print(menuLabels[index]);
-  }
-}
-
-static void drawMenuWheel(int offset) {
-  const int centerY = gfx->height() / 2;
-  const int top = centerY - wheelRadius;
-  if (!wheelCanvas) {
-    drawWheelRows(gfx, centerY, offset, top, wheelRadius * 2);
-    return;
-  }
-
-  // Reuse a small buffer so each band reaches the display already composed.
-  for (int y = top; y < centerY + wheelRadius; y += wheelBandHeight) {
-    drawWheelRows(wheelCanvas.get(), centerY - y, offset, 0, wheelBandHeight);
-    gfx->draw16bitRGBBitmap(0, y, wheelCanvas->getFramebuffer(), gfx->width(), wheelBandHeight);
   }
 }
 
@@ -1147,16 +1064,11 @@ static void drawVisualCard(const String& title, const String& detail, uint16_t a
   drawLabelLines(detail, 38, y + 130, width - 36, RGB565_WHITE, 3);
 }
 
-static void drawVisualFooter(const String& first, const String& second, bool button = false) {
+static void drawVisualFooter(const String& first, const String& second) {
   const int y = gfx->height() - 92;
-  const int width = gfx->width() - 40;
-  if (button) {
-    gfx->fillRoundRect(20, y, width, 72, 22, uiColorAccentBlue());
-  }
-  drawUiLabel(first, 36, y + 12, width - 32,
-              button ? uiColorBackground() : RGB565_WHITE, 3);
-  drawUiLabel(second, 36, y + 44, width - 32,
-              button ? uiColorBackground() : uiColorMutedText());
+  const int width = gfx->width() - 72;
+  drawUiLabel(first, 36, y + 12, width, RGB565_WHITE, 3);
+  drawUiLabel(second, 36, y + 44, width, uiColorMutedText());
 }
 
 static void drawWorkflow() {
@@ -1165,22 +1077,11 @@ static void drawWorkflow() {
     drawVisualFooter("BOOT enviar", "PWR cancelar");
   } else if (statusText.startsWith("Enviando") || statusText.startsWith("Audio enviado")) {
     drawVisualCard("Enviando", "Esperando la respuesta del asistente.", gfx->color565(255, 219, 158));
-  } else if (statusText.startsWith("Reproduciendo")) {
-    drawVisualCard("Respuesta", "Escucha la respuesta del asistente.", uiColorAccentBlue());
-    drawVisualFooter("PWR detener", "El texto queda en el historial");
+
   } else {
     drawVisualCard("Revisa el envío", statusText, gfx->color565(255, 184, 194));
     drawVisualFooter("BOOT reintentar", "Toca Menú para volver");
   }
-}
-
-static void drawTaskPrompt() {
-  const bool feed = visualPage == VisualPage::Feed;
-  drawVisualCard(feed ? "Pedir pienso" : "Recordatorios",
-                 feed ? "Di que quieres pedir pienso y para qu\xC3\xA9 granja."
-                      : "Pide una alarma e indica la fecha y la hora.",
-                 feed ? uiColorAccentBlue() : uiColorAccentPink());
-  drawVisualFooter("Hablar", "Toca aquí o pulsa BOOT", true);
 }
 
 void drawStatusBar() {
@@ -1271,61 +1172,9 @@ void drawReminderOverlay() {
 }
 
 void updateIdleClockDisplay() {
-  if (screenLocked || appState != STATE_IDLE || reminderOverlay.visible) {
-    visualTouchPending = false;
-    visualTouchSwiped = true;
-    wheelCanvas.reset();
+  if (screenLocked || appState != STATE_IDLE || (uiMode == UI_MODE_CHAT && statusText.length() > 0) ||
+      watchMemoryOpen() || reminderOverlay.visible) {
     return;
-  }
-
-  if (touchPressStartedMs != 0) {
-    visualTouchPending = visualTouchPending || touchDown;
-  } else {
-    const bool tapped = visualTouchPending && !visualTouchSwiped;
-    visualTouchPending = false;
-    visualTouchSwiped = false;
-    if (tapped) {
-      const int x = touchPressStartX;
-      const int y = touchPressStartY;
-      if ((visualPage != VisualPage::Menu || showWorkflowStage()) && x < 136 && y < CHAT_AREA_TOP) {
-        visualPage = VisualPage::Menu;
-        showIdlePrompt();
-      } else if (!showWorkflowStage() && visualPage == VisualPage::Menu &&
-                 menuDirection == 0 && abs(y - gfx->height() / 2) <= 26 &&
-                 x >= 16 && x < gfx->width() - 16) {
-        visualPage = menuPages[menuSelection];
-        showIdlePrompt();
-      } else if (!showWorkflowStage() &&
-                 (visualPage == VisualPage::Feed || visualPage == VisualPage::Reminders) &&
-                 x >= 20 && x < gfx->width() - 20 &&
-                 y >= gfx->height() - 92 && y < gfx->height() - 20) {
-        startRecording();
-      }
-    }
-  }
-
-  const uint32_t frameTime = millis();
-  if (visualPage == VisualPage::Menu && menuDirection != 0 &&
-      !showWorkflowStage() && frameTime - menuLastFrame >= menuFrameIntervalMs) {
-    if (menuLastFrame == menuAnimationStarted) {
-      wheelCanvas.reset(new (std::nothrow) Arduino_Canvas(gfx->width(), wheelBandHeight, nullptr));
-      if (wheelCanvas && !wheelCanvas->begin()) {
-        wheelCanvas.reset();
-      }
-    }
-    menuLastFrame = frameTime;
-    const uint32_t elapsed = frameTime - menuAnimationStarted;
-    const float progress = (float)min(elapsed, menuAnimationMs) / menuAnimationMs;
-    const float eased = progress * progress * (3.0f - 2.0f * progress);
-    const int offset = (int)std::lround(menuDirection * menuSpacing * (1.0f - eased));
-    if (offset != lastMenuOffset) {
-      drawMenuWheel(offset);
-      lastMenuOffset = offset;
-    }
-    if (elapsed >= menuAnimationMs) {
-      menuDirection = 0;
-      wheelCanvas.reset();
-    }
   }
 
   const time_t now = time(nullptr);
@@ -1340,7 +1189,8 @@ void updateIdleClockDisplay() {
   }
 
   lastRenderedClockMinute = timeInfo.tm_min;
-  renderChatScreen();
+  if (uiMode == UI_MODE_HOME) drawHomeClock();
+  else if (uiMode == UI_MODE_CHAT) renderChatScreen();
 }
 
 void drawChatMessages() {
@@ -1417,32 +1267,20 @@ void drawChatMessages() {
 }
 
 void renderChatScreen() {
-  if (screenLocked || uiMode != UI_MODE_CHAT) {
-    return;
-  }
+  if (screenLocked || uiMode != UI_MODE_CHAT) return;
   gfx->fillScreen(uiColorBackground());
-  if (statusText.startsWith("Grabando")) {
-    visualPage = VisualPage::Chat;
-    menuDirection = 0;
-    lastMenuOffset = 0;
-  }
   drawChatHeader();
-  if (showWorkflowStage() || reminderOverlay.visible || visualPage != VisualPage::Menu) {
-    wheelCanvas.reset();
-  }
-  if (showWorkflowStage()) {
+  const bool playing = statusText.startsWith("Reproduciendo");
+  if (showWorkflowStage() && !playing) {
     drawWorkflow();
-  } else if (visualPage == VisualPage::Menu) {
-    drawMenuWheel(lastMenuOffset);
-    drawVisualFooter("Desliza para girar", "Toca la opción central");
-  } else if (visualPage != VisualPage::Chat) {
-    drawTaskPrompt();
   } else {
     drawChatBackdrop();
-    if (chatHistoryCount == 0) {
-      drawVisualCard("Historial", "Aquí aparecerán tus conversaciones.", uiColorAccentBlue());
-    } else {
+    if (chatHistoryCount > 0) {
       drawChatMessages();
+    } else if (playing) {
+      drawVisualCard("Respuesta", "Escucha al asistente.", uiColorAccentBlue());
+    } else {
+      drawVisualCard("Chat", "Pide pienso o programa una alarma con BOOT.", uiColorAccentBlue());
     }
     gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(),
                   CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
@@ -1454,9 +1292,7 @@ void renderChatScreen() {
 void setStatusMessage(const String& text, uint16_t color) {
   statusText = sanitizeDisplayText(text, false);
   statusColor = color;
-  if (uiMode == UI_MODE_CHAT) {
-    renderChatScreen();
-  }
+  renderCurrentUi();
 }
 
 void showIdlePrompt() {
@@ -1482,11 +1318,12 @@ void loadWiFiCredentials() {
   preferences.begin(WIFI_PREF_NAMESPACE, false);
   const String savedFirmwareSignature = preferences.getString(WIFI_PREF_FIRMWARE_KEY, "");
   if (firmwareSignature.length() > 0 && firmwareSignature != savedFirmwareSignature) {
-    // A newly uploaded sketch must use the Wi-Fi values compiled into it.
-    preferences.putString(WIFI_PREF_SSID_KEY, DEFAULT_WIFI_SSID);
-    preferences.putString(WIFI_PREF_PASS_KEY, DEFAULT_WIFI_PASS);
+    if (DEFAULT_WIFI_SSID[0] != '\0') {
+      preferences.putString(WIFI_PREF_SSID_KEY, DEFAULT_WIFI_SSID);
+      preferences.putString(WIFI_PREF_PASS_KEY, DEFAULT_WIFI_PASS);
+      USBSerial.println("Firmware nuevo: WiFi actualizada desde el sketch");
+    }
     preferences.putString(WIFI_PREF_FIRMWARE_KEY, firmwareSignature);
-    USBSerial.println("Firmware nuevo: WiFi actualizada desde el sketch");
   }
 
   configuredWifiSsid = preferences.getString(WIFI_PREF_SSID_KEY, "");
@@ -1702,13 +1539,21 @@ void renderWiFiPasswordScreen() {
 }
 
 void renderCurrentUi() {
+  if (screenLocked) return;
   if (uiMode == UI_MODE_WIFI_LIST) {
     renderWiFiSelectionScreen();
   } else if (uiMode == UI_MODE_WIFI_PASSWORD) {
     renderWiFiPasswordScreen();
+  } else if (uiMode == UI_MODE_HOME) {
+    if (watchMemoryOpen()) renderWatchMemory();
+    else renderHomeScreen();
   } else {
     renderChatScreen();
+    return;
   }
+  if ((uiMode == UI_MODE_WIFI_LIST || uiMode == UI_MODE_WIFI_PASSWORD) &&
+      !reminderOverlay.visible) drawHomeBackButton();
+  drawReminderOverlay();
 }
 
 void startWiFiSelection() {
@@ -1744,8 +1589,7 @@ bool connectSelectedWifi() {
   const bool connected = connectWiFi(false);
   if (connected) {
     wifiStatusMessage = "WiFi OK";
-    uiMode = UI_MODE_CHAT;
-    showIdlePrompt();
+    showHomeMenu();
     return true;
   }
 
@@ -1756,14 +1600,13 @@ bool connectSelectedWifi() {
 }
 
 void maybeAutoConnectConfiguredWifi() {
-  if (uiMode != UI_MODE_CHAT || appState != STATE_IDLE) {
+  if ((uiMode != UI_MODE_CHAT && uiMode != UI_MODE_HOME) || appState != STATE_IDLE) {
     return;
   }
   if (WiFi.status() == WL_CONNECTED || wifiConnectAttemptInProgress) {
     return;
   }
   if (configuredWifiSsid.length() == 0) {
-    startWiFiSelection();
     return;
   }
   if ((millis() - lastWifiConnectAttemptMs) < WIFI_CONNECT_RETRY_MS) {
@@ -1801,6 +1644,10 @@ bool handleWifiUiTouch() {
       const int x = wifiUiLastX;
       const int y = wifiUiLastY;
       markUserInteraction();
+      if (isHomeBackTap(x, y)) {
+        showHomeMenu();
+        return true;
+      }
 
       if (uiMode == UI_MODE_WIFI_LIST) {
         const int barY = gfx->height() - WIFI_ACTION_BAR_HEIGHT;

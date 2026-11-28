@@ -121,7 +121,7 @@ void unlockScreen() {
   displayDimmed = false;
   setDisplayPowerState(true);
   markUserInteraction();
-  renderChatScreen();
+  renderCurrentUi();
 }
 
 bool ensureMainI2CBus() {
@@ -454,6 +454,10 @@ void handleTouchScroll() {
 
   if (!touchDown) {
     touchDown = true;
+    if (appState == STATE_IDLE && isHomeBackTap(touchPoint.x, touchPoint.y)) {
+      showHomeMenu();
+      return;
+    }
     lastTouchX = touchPoint.x;
     lastTouchY = touchPoint.y;
     touchPressStartX = touchPoint.x;

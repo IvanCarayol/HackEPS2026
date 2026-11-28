@@ -148,6 +148,7 @@ enum AppState {
 };
 
 enum UiMode {
+  UI_MODE_HOME,
   UI_MODE_CHAT,
   UI_MODE_WIFI_LIST,
   UI_MODE_WIFI_PASSWORD,
@@ -359,6 +360,18 @@ void updateIdleClockDisplay();
 void renderChatScreen();
 void setStatusMessage(const String& text, uint16_t color = RGB565_WHITE);
 void showIdlePrompt();
+bool watchMemoryOpen();
+void openWatchMemory(bool showReminders);
+void renderWatchMemory();
+void closeWatchMemory();
+void serviceWatchMemory();
+void consumeWatchMemoryReply(String& reply);
+void showHomeMenu();
+void renderHomeScreen();
+void drawHomeClock();
+void handleHomeTouch();
+bool isHomeBackTap(int x, int y);
+void drawHomeBackButton();
 void loadWiFiCredentials();
 void saveWiFiCredentials(const String& ssid, const String& password);
 void scanWiFiNetworks();
