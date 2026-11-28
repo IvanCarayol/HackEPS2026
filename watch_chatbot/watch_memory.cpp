@@ -459,37 +459,29 @@ void drawCostBars(const FeedTotals& totals) {
   }
 }
 
-void drawKilosPie(const FeedTotals& totals) {
+void drawKilosShare(const FeedTotals& totals) {
   double total = 0;
   for (int i = 0; i < totals.count; ++i) total += totals.entries[i].kg;
-  constexpr int cx = 112, cy = 235, radius = 78;
-  if (totals.count == 1) {
-    const uint16_t color = graphColor(0);
-    gfx->fillCircle(cx, cy, radius, color);
-    gfx->fillRect(213, 214, 12, 12, color);
-    writeLabel(232, 212, totals.entries[0].code, RGB565_WHITE, 14);
-    writeLabel(232, 242, "100%", RGB565_WHITE, 14);
-    return;
-  }
+  constexpr int left = 34, top = 153, width = 342, height = 95;
+  constexpr int LegendColumns = 2;
   const int slices = min(totals.count, 6);
   double used = 0;
+  int previous = 0;
   for (int i = 0; i < slices; ++i) {
     const bool other = i == 5 && totals.count > 6;
     const double weight = other ? total - used : totals.entries[i].kg;
-    const float start = used * 2 * PI / total - PI / 2;
     used += weight;
-    const float stop = used * 2 * PI / total - PI / 2;
-    const int steps = max(1, int(ceilf((stop - start) / 0.06f)));
-    for (int step = 0; step < steps; ++step) {
-      const float a = start + (stop - start) * step / steps;
-      const float b = start + (stop - start) * (step + 1) / steps;
-      gfx->fillTriangle(cx, cy, cx + lroundf(radius * cosf(a)), cy + lroundf(radius * sinf(a)),
-                         cx + lroundf(radius * cosf(b)), cy + lroundf(radius * sinf(b)), graphColor(i));
+    const int end = i == slices - 1 ? width : constrain(int(lround(width * used / total)), previous, width);
+    if (end > previous) {
+      gfx->fillRect(left + previous, top, end - previous, height, graphColor(i));
     }
-    const int y = 155 + i * 29;
-    gfx->fillRect(213, y + 2, 12, 12, graphColor(i));
-    writeLabel(232, y, (other ? String("Otros") : totals.entries[i].code) +
-                      " " + String(100 * weight / total, 1) + "%", RGB565_WHITE, 14);
+    previous = end;
+    const int x = left + (i % LegendColumns) * (width / LegendColumns);
+    const int y = 272 + (i / LegendColumns) * 28;
+    const String percent = slices == 1 ? String("100%") : String(100 * weight / total, 1) + "%";
+    const String code = other ? String("Otros") : totals.entries[i].code.substring(0, 11 - percent.length());
+    gfx->fillRect(x, y + 2, 12, 12, graphColor(i));
+    writeLabel(x + 17, y, code + " " + percent, RGB565_WHITE, 12);
   }
 }
 
@@ -504,7 +496,7 @@ void drawOrderCharts() {
     writeLabel(34, 90, graphView == 2 ? "Reparto por kilos (%)" : "Coste estimado (EUR)", RGB565_WHITE, 28);
     writeLabel(34, 116, "Pedidos guardados", uiColorMutedText(), 28);
     if (!totals.count) writeLabel(34, 193, "Sin desglose por pienso", uiColorMutedText(), 28);
-    else if (graphView == 2) drawKilosPie(totals);
+    else if (graphView == 2) drawKilosShare(totals);
     else drawCostBars(totals);
     if (totals.skipped) writeLabel(20, 432, String(totals.skipped) + " pedidos sin desglose", uiColorMutedText(), 30);
   }

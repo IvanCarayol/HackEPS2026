@@ -61,6 +61,7 @@ StorageSlot wakeStorage;
 StorageSlot menuStorage[MenuCommandCount];
 float menuVariation[MenuCommandCount];
 int trainingMenu = -1;
+bool trainingOneMenu = false;
 
 int nextUntrainedMenu(int start) {
   while (start < MenuCommandCount && menuStorage[start].slot >= 0) ++start;
@@ -285,7 +286,7 @@ void enrolUtterance() {
       return;
     }
     menuVariation[trainingMenu] = profileVariation(training);
-    trainingMenu = nextUntrainedMenu(trainingMenu + 1);
+    trainingMenu = trainingOneMenu ? MenuCommandCount : nextUntrainedMenu(trainingMenu + 1);
     if (trainingMenu < MenuCommandCount) {
       trainingCount = 0;
       trainingPrompt();
@@ -293,7 +294,7 @@ void enrolUtterance() {
     }
     trainingMenu = -1;
     enrolling = false;
-    setStatusMessage("Comandos locales listos", uiColorAccentBlue());
+    setStatusMessage(trainingOneMenu ? "Comando guardado" : "Comandos locales listos", uiColorAccentBlue());
     return;
   }
   enrolling = false;
@@ -465,17 +466,38 @@ void toggleCapriListening(bool retrain) {
   setStatusMessage(armed ? "Oye Capri activado" : "Escucha Capri pausada", uiColorAccentBlue());
 }
 
-void trainLocalVoiceMenus() {
+int localVoiceMenuCount() {
+  return MenuCommandCount;
+}
+
+const char* localVoiceMenuName(int menu) {
+  return MenuCommands[menu].phrase;
+}
+
+bool localVoiceMenuTrained(int menu) {
+  return menuStorage[menu].slot >= 0;
+}
+
+void cancelLocalVoiceTraining() {
+  if (!enrolling || trainingMenu < 0) return;
+  enrolling = false;
+  trainingMenu = -1;
+  pauseCapriListening();
+}
+
+void trainLocalVoiceMenus(int menu) {
   if (enrolling) {
     toggleCapriListening(false);
     return;
   }
-  const int next = nextUntrainedMenu(0);
+  if (menu >= MenuCommandCount) return;
+  const int next = menu < 0 ? nextUntrainedMenu(0) : menu;
   if (next == MenuCommandCount) {
     setStatusMessage("Todos los comandos entrenados", uiColorAccentBlue());
     return;
   }
   pauseCapriListening();
+  trainingOneMenu = menu >= 0;
   trainingMenu = next;
   trainingCount = 0;
   enrollmentStarted = millis();

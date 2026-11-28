@@ -44,7 +44,8 @@ voces y ruido de granja requiere pruebas en el reloj.
 
 ## Órdenes locales de menú
 
-En **Ajustes → Entrenar comandos**, graba tres muestras de cada frase:
+En **Ajustes → Comandos locales**, toca **Entrenar pendientes** o elige
+una frase concreta para entrenarla o reentrenarla. Graba tres muestras de cada frase:
 **Abrir wifi**, **Abrir chat**, **Abrir calendario**, **Abrir pedidos** y
 **Abrir ajustes**. Cada perfil se guarda en la microSD al terminar sus tres
 muestras. Puedes cancelar el entrenamiento y usar los comandos ya guardados.
@@ -60,11 +61,11 @@ clara sigue el flujo habitual de Brain.
 
 Puedes abrir los dos gráficos desde **Pedidos → Gráficos**. Para hacerlo
 por voz, entrena **«Gráfico de kilos»** y **«Gráfico de costes»** en
-**Ajustes → Entrenar comandos**. Si los cinco comandos anteriores ya están
-entrenados, el entrenamiento empieza por los nuevos.
+**Ajustes → Comandos locales**. El botón **Entrenar pendientes** conserva
+los perfiles existentes y empieza por el primer comando que aún falta.
 
 Configura los importes en **Ajustes → Precios por kilo**. Los precios son
-estimaciones en EUR/kg y se guardan en el reloj. La tarta distribuye los
+estimaciones en EUR/kg y se guardan en el reloj. El gráfico rectangular distribuye los
 kilos confirmados por código de pienso y las barras multiplican esos kilos
 por el precio configurado. Los gráficos usan los pedidos guardados en el
 reloj. Un pedido antiguo sin desglose verificable aparece en el recuento
