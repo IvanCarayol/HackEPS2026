@@ -1,5 +1,8 @@
 #include "watch_app.h"
 #include "FreeSansBold10pt7b.h"
+#include <cmath>
+#include <memory>
+#include <new>
 
 uint16_t uiColorBackground() {
   return gfx->color565(9, 20, 23);
@@ -697,7 +700,26 @@ int splitTextIntoLines(const String& msg, String lines[], int maxLines, int maxC
   return lineCount;
 }
 
+static void drawVallChatStartup() {
+  const int x = gfx->width() / 2;
+  const int y = gfx->height() / 2 - 45;
+  const uint16_t ink = uiColorBackground();
+  const uint16_t mint = uiColorAccentBlue();
+
+  gfx->fillScreen(ink);
+  gfx->fillRoundRect(x - 56, y - 45, 112, 78, 26, mint);
+  gfx->fillTriangle(x - 35, y + 24, x - 35, y + 49, x - 9, y + 24, mint);
+  for (int dot = -1; dot <= 1; ++dot) {
+    gfx->fillCircle(x + dot * 22, y - 6, 5, ink);
+  }
+  drawCenteredLine("VallChat", y + 70, RGB565_WHITE, 5);
+}
+
 void showMessage(const String& msg, uint16_t color, int textSize) {
+  if (msg == "Iniciando") {
+    drawVallChatStartup();
+    return;
+  }
   gfx->fillScreen(RGB565_BLACK);
 
   const int maxLines = 6;
@@ -970,7 +992,11 @@ const VisualPage menuPages[] = {VisualPage::Feed, VisualPage::Reminders, VisualP
 const char* const menuLabels[] = {"Pedir pienso", "Recordatorios", "Historial"};
 constexpr int menuCount = sizeof(menuPages) / sizeof(menuPages[0]);
 constexpr int menuSpacing = 76;
-constexpr uint32_t menuAnimationMs = 180;
+constexpr uint32_t menuAnimationMs = 210;
+constexpr uint32_t menuFrameIntervalMs = 16;
+constexpr int wheelRadius = menuSpacing * 3 / 2 + 26;
+constexpr int wheelBandHeight = wheelRadius / 2;
+std::unique_ptr<Arduino_Canvas> wheelCanvas;
 VisualPage visualPage = VisualPage::Menu;
 int menuSelection = 0;
 int menuDirection = 0;
@@ -1064,11 +1090,10 @@ static void drawLabelLines(const String& text, int x, int y, int width,
   }
 }
 
-static void drawMenuWheel(int offset) {
-  const int centerY = gfx->height() / 2;
-  const int centerX = gfx->width() / 2;
-  constexpr int wheelRadius = menuSpacing * 3 / 2 + 26;
-  gfx->fillRect(0, centerY - wheelRadius, gfx->width(), wheelRadius * 2, uiColorBackground());
+static void drawWheelRows(Arduino_GFX* target, int centerY, int offset,
+                          int top, int height) {
+  const int centerX = target->width() / 2;
+  target->fillRect(0, top, target->width(), height, uiColorBackground());
   for (int row = -2; row <= 2; ++row) {
     const int position = row * menuSpacing + offset;
     const int distance = abs(position);
@@ -1078,20 +1103,38 @@ static void drawMenuWheel(int offset) {
     const int index = (menuSelection + row + menuCount) % menuCount;
     const int inset = 16 + distance * distance / 320;
     const int y = centerY + position - 26;
-    const int width = gfx->width() - 2 * inset;
+    if (y + 52 <= top || y >= top + height) {
+      continue;
+    }
+    const int width = target->width() - 2 * inset;
     const bool centered = distance < menuSpacing / 2;
     const uint16_t color = centered ? uiColorAccentBlue() : uiColorPanel();
     const uint16_t ink = centered ? uiColorBackground() : uiColorMutedText();
-    gfx->fillRoundRect(inset, y, width, 52, 24, color);
-    gfx->setFont(&FreeSansBold10pt7b);
-    gfx->setTextSize(centered ? 2 : 1);
-    gfx->setTextWrap(false);
-    gfx->setTextColor(ink);
+    target->fillRoundRect(inset, y, width, 52, 24, color);
+    target->setFont(&FreeSansBold10pt7b);
+    target->setTextSize(centered ? 2 : 1);
+    target->setTextWrap(false);
+    target->setTextColor(ink);
     int16_t textX, textY;
     uint16_t textWidth, textHeight;
-    gfx->getTextBounds(menuLabels[index], 0, 0, &textX, &textY, &textWidth, &textHeight);
-    gfx->setCursor(centerX - textWidth / 2 - textX, y + (52 - textHeight) / 2 - textY);
-    gfx->print(menuLabels[index]);
+    target->getTextBounds(menuLabels[index], 0, 0, &textX, &textY, &textWidth, &textHeight);
+    target->setCursor(centerX - textWidth / 2 - textX, y + (52 - textHeight) / 2 - textY);
+    target->print(menuLabels[index]);
+  }
+}
+
+static void drawMenuWheel(int offset) {
+  const int centerY = gfx->height() / 2;
+  const int top = centerY - wheelRadius;
+  if (!wheelCanvas) {
+    drawWheelRows(gfx, centerY, offset, top, wheelRadius * 2);
+    return;
+  }
+
+  // Reuse a small buffer so each band reaches the display already composed.
+  for (int y = top; y < centerY + wheelRadius; y += wheelBandHeight) {
+    drawWheelRows(wheelCanvas.get(), centerY - y, offset, 0, wheelBandHeight);
+    gfx->draw16bitRGBBitmap(0, y, wheelCanvas->getFramebuffer(), gfx->width(), wheelBandHeight);
   }
 }
 
@@ -1231,6 +1274,7 @@ void updateIdleClockDisplay() {
   if (screenLocked || appState != STATE_IDLE || reminderOverlay.visible) {
     visualTouchPending = false;
     visualTouchSwiped = true;
+    wheelCanvas.reset();
     return;
   }
 
@@ -1262,17 +1306,25 @@ void updateIdleClockDisplay() {
 
   const uint32_t frameTime = millis();
   if (visualPage == VisualPage::Menu && menuDirection != 0 &&
-      !showWorkflowStage() && frameTime - menuLastFrame >= 24) {
+      !showWorkflowStage() && frameTime - menuLastFrame >= menuFrameIntervalMs) {
+    if (menuLastFrame == menuAnimationStarted) {
+      wheelCanvas.reset(new (std::nothrow) Arduino_Canvas(gfx->width(), wheelBandHeight, nullptr));
+      if (wheelCanvas && !wheelCanvas->begin()) {
+        wheelCanvas.reset();
+      }
+    }
     menuLastFrame = frameTime;
     const uint32_t elapsed = frameTime - menuAnimationStarted;
-    const float remaining = 1.0f - (float)min(elapsed, menuAnimationMs) / menuAnimationMs;
-    const int offset = (int)(menuDirection * menuSpacing * remaining * remaining);
+    const float progress = (float)min(elapsed, menuAnimationMs) / menuAnimationMs;
+    const float eased = progress * progress * (3.0f - 2.0f * progress);
+    const int offset = (int)std::lround(menuDirection * menuSpacing * (1.0f - eased));
     if (offset != lastMenuOffset) {
       drawMenuWheel(offset);
       lastMenuOffset = offset;
     }
     if (elapsed >= menuAnimationMs) {
       menuDirection = 0;
+      wheelCanvas.reset();
     }
   }
 
@@ -1375,6 +1427,9 @@ void renderChatScreen() {
     lastMenuOffset = 0;
   }
   drawChatHeader();
+  if (showWorkflowStage() || reminderOverlay.visible || visualPage != VisualPage::Menu) {
+    wheelCanvas.reset();
+  }
   if (showWorkflowStage()) {
     drawWorkflow();
   } else if (visualPage == VisualPage::Menu) {
