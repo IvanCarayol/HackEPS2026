@@ -382,6 +382,7 @@ void serviceCapriListening();
 void resetCapriCommand();
 void updateCapriCommand(const uint8_t* pcm, size_t bytes);
 void serviceCapriCommand();
+void requestBootRecording();
 void loadWiFiCredentials();
 void saveWiFiCredentials(const String& ssid, const String& password);
 void scanWiFiNetworks();

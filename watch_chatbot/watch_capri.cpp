@@ -30,6 +30,17 @@ struct Profile {
   Utterance samples[TemplateCount];
 };
 
+struct SavedProfile {
+  uint32_t revision;
+  Profile data;
+  uint8_t enabled;
+  uint32_t checksum;
+};
+
+constexpr const char* ProfileFiles[] = {"/capri-a.bin", "/capri-b.bin"};
+SavedProfile diskProfile;
+int savedSlot = -1;
+uint32_t savedRevision = 0;
 Profile profile;
 Profile training;
 Utterance candidate;
@@ -50,6 +61,7 @@ uint32_t commandLastVoice = 0;
 uint32_t candidateVoiceMs = 0;
 float noiseFloor = 45;
 float commandNoiseFloor = 45;
+float variation = 0;
 float window[FrameSamples];
 float twiddleReal[FrameSamples / 2];
 float twiddleImag[FrameSamples / 2];
@@ -165,12 +177,56 @@ float distance(const Utterance& first, const Utterance& second) {
   return paths[a % 2][b] / (a + b);
 }
 
-void saveEnabled() {
-  Preferences store;
-  if (store.begin("capri-wake", false)) {
-    store.putBool("enabled", armed);
-    store.end();
+bool validProfile(const Profile& data) {
+  if (data.version != ProfileVersion) return false;
+  for (const auto& sample : data.samples) {
+    if (sample.count < MinFrames || sample.count > MaxFrames) return false;
   }
+  return true;
+}
+
+uint32_t profileChecksum(const SavedProfile& saved) {
+  uint32_t checksum = (2166136261U ^ saved.revision) * 16777619U;
+  const auto* bytes = reinterpret_cast<const uint8_t*>(&saved.data);
+  for (size_t i = 0; i < sizeof(saved.data); ++i) checksum = (checksum ^ bytes[i]) * 16777619U;
+  return (checksum ^ saved.enabled) * 16777619U;
+}
+
+bool readProfileSlot(int slot) {
+  File file = SD_MMC.open(ProfileFiles[slot], FILE_READ);
+  if (!file) return false;
+  const bool complete = file.size() == sizeof(diskProfile) &&
+                        file.read(reinterpret_cast<uint8_t*>(&diskProfile), sizeof(diskProfile)) == sizeof(diskProfile);
+  file.close();
+  return complete && diskProfile.revision > 0 && diskProfile.enabled <= 1 &&
+         validProfile(diskProfile.data) && diskProfile.checksum == profileChecksum(diskProfile);
+}
+
+bool saveProfile(const Profile& data, bool enabled) {
+  if (!initSdCard()) return false;
+  const int next = savedSlot == 0 ? 1 : 0;
+  const uint32_t revision = savedRevision + 1;
+  diskProfile.revision = revision;
+  diskProfile.data = data;
+  diskProfile.enabled = enabled;
+  diskProfile.checksum = profileChecksum(diskProfile);
+  File file = SD_MMC.open(ProfileFiles[next], FILE_WRITE);
+  if (!file) return false;
+  const size_t written = file.write(reinterpret_cast<const uint8_t*>(&diskProfile), sizeof(diskProfile));
+  file.flush();
+  file.close();
+  if (written != sizeof(diskProfile) || !readProfileSlot(next) || diskProfile.revision != revision) return false;
+  savedSlot = next;
+  savedRevision = revision;
+  USBSerial.printf("Capri: perfil guardado en SD (revision %lu)\n", static_cast<unsigned long>(revision));
+  return true;
+}
+
+float profileVariation() {
+  const float a = distance(profile.samples[0], profile.samples[1]);
+  const float b = distance(profile.samples[0], profile.samples[2]);
+  const float c = distance(profile.samples[1], profile.samples[2]);
+  return fmaxf(fminf(a, b), fminf(fmaxf(a, b), c));
 }
 
 void trainingPrompt() {
@@ -184,6 +240,7 @@ void enrolUtterance() {
     return;
   }
   training.samples[trainingCount++] = candidate;
+  USBSerial.printf("Capri: muestra %d/%d (%u cuadros)\n", trainingCount, TemplateCount, unsigned(candidate.count));
   enrollmentStarted = millis();
   if (trainingCount < TemplateCount) {
     trainingPrompt();
@@ -191,21 +248,16 @@ void enrolUtterance() {
   }
 
   training.version = ProfileVersion;
-  Preferences store;
-  bool saved = false;
-  if (store.begin("capri-wake", false)) {
-    saved = store.putBytes("profile", &training, sizeof(training)) == sizeof(training);
-    store.end();
-  }
   enrolling = false;
-  if (!saved) {
-    setStatusMessage("No se pudo guardar Capri", RGB565_RED);
+  if (!saveProfile(training, true)) {
+    USBSerial.println("Capri: error escribiendo o verificando perfil en SD");
+    setStatusMessage("Capri: revisa la tarjeta SD", RGB565_RED);
     return;
   }
   profile = training;
+  variation = profileVariation();
   enrolled = true;
   armed = true;
-  saveEnabled();
   setStatusMessage("Oye Capri activado", uiColorAccentBlue());
 }
 
@@ -221,13 +273,19 @@ bool matchesProfile() {
       second = score;
     }
   }
-  USBSerial.printf("Capri DTW: %.1f / %.1f (%u cuadros)\n", best, second, unsigned(candidate.count));
-  return best <= BestMatchThreshold && second <= SecondMatchThreshold;
+  const float bestLimit = fminf(10.5f, fmaxf(BestMatchThreshold, variation + 2.0f));
+  const float secondLimit = fminf(12.0f, fmaxf(SecondMatchThreshold, variation + 3.0f));
+  const bool detected = best <= bestLimit && second <= secondLimit;
+  USBSerial.printf("Capri DTW: %.1f / %.1f, limites %.1f / %.1f, %u cuadros: %s\n",
+                   best, second, bestLimit, secondLimit, unsigned(candidate.count),
+                   detected ? "ACTIVACION" : "descartada");
+  return detected;
 }
 
 void startVoiceCommand() {
   ownsMic = false;  // Transfer the existing microphone session to the recorder.
   commandNoiseFloor = noiseFloor;
+  closeWatchMemory();
   uiMode = UI_MODE_CHAT;
   unlockScreen();
   startRecording(true);
@@ -275,16 +333,33 @@ void collectFrame(int channel, int stride, float rms) {
 }  // namespace
 
 void loadCapriProfile() {
+  if (initSdCard()) {
+    for (int slot = 0; slot < 2; ++slot) {
+      if (readProfileSlot(slot) && diskProfile.revision > savedRevision) {
+        savedSlot = slot;
+        savedRevision = diskProfile.revision;
+        profile = diskProfile.data;
+        armed = diskProfile.enabled;
+      }
+    }
+  }
+  if (savedSlot >= 0) {
+    enrolled = true;
+    variation = profileVariation();
+    USBSerial.println("Capri: perfil cargado desde SD");
+    return;
+  }
   Preferences store;
   if (!store.begin("capri-wake", true)) return;
   enrolled = store.getBytesLength("profile") == sizeof(profile) &&
              store.getBytes("profile", &profile, sizeof(profile)) == sizeof(profile) &&
-             profile.version == ProfileVersion;
-  for (const auto& sample : profile.samples) {
-    if (sample.count < MinFrames || sample.count > MaxFrames) enrolled = false;
-  }
+             validProfile(profile);
   armed = enrolled && store.getBool("enabled", false);
   store.end();
+  if (enrolled) {
+    variation = profileVariation();
+    saveProfile(profile, armed);
+  }
 }
 
 const char* capriSettingState() {
@@ -315,7 +390,12 @@ void toggleCapriListening(bool retrain) {
     return;
   }
   armed = !armed;
-  saveEnabled();
+  if (!saveProfile(profile, armed)) {
+    USBSerial.println("Capri: ajuste activo en esta sesion, SD no disponible");
+    if (!armed) pauseCapriListening();
+    setStatusMessage("Ajuste temporal. Revisa SD.", RGB565_YELLOW);
+    return;
+  }
   if (!armed) pauseCapriListening();
   setStatusMessage(armed ? "Oye Capri activado" : "Escucha Capri pausada", uiColorAccentBlue());
 }
@@ -333,10 +413,7 @@ void serviceCapriListening() {
     setStatusMessage("Tiempo agotado. Reintenta.", RGB565_YELLOW);
     return;
   }
-  const bool listeningScreen = uiMode == UI_MODE_HOME || uiMode == UI_MODE_CHAT ||
-                               (uiMode == UI_MODE_SETTINGS && enrolling);
-  if (appState != STATE_IDLE || uploadTaskRunning || reminderOverlay.visible ||
-      !listeningScreen || watchMemoryOpen()) {
+  if (appState != STATE_IDLE || uploadTaskRunning || reminderOverlay.visible) {
     if (ownsMic) pauseCapriListening();
     return;
   }
@@ -396,6 +473,7 @@ void serviceCapriCommand() {
   if (enoughVoice && ((commandLastVoice && now - commandLastVoice >= CommandSilenceMs) ||
                       elapsed >= CommandMaxMs)) {
     recordingCommand = false;
+    USBSerial.println("Capri: comando listo para Brain");
     stopRecordingAndUpload();
   } else if ((!enoughVoice && elapsed >= CommandWaitMs) || elapsed >= CommandMaxMs) {
     recordingCommand = false;

@@ -660,6 +660,13 @@ bool playWavFileFromSd(const char *filePath, bool updateUi, const String& status
       bootAdjusting = false;
       lastBootStepMs = 0;
     } else if (!bootPressed && bootPressedPrev) {
+      if (!bootAdjusting && bootPressedMs && now - bootPressedMs < BUTTON_VOLUME_HOLD_START_MS &&
+          (reminderOverlay.visible || strcmp(filePath, RESPONSE_AUDIO_FILE_PATH) == 0)) {
+        requestBootRecording();
+        USBSerial.println("Reproduccion interrumpida por BOOT");
+        if (stoppedByUser != nullptr) *stoppedByUser = true;
+        break;
+      }
       bootAdjusting = false;
       bootPressedMs = 0;
       lastBootStepMs = 0;
