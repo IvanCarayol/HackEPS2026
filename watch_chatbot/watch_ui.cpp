@@ -1,5 +1,4 @@
 #include "watch_app.h"
-#include "VallChatSans.h"
 
 uint16_t uiColorBackground() {
   return gfx->color565(0, 0, 0);
@@ -28,7 +27,15 @@ uint16_t uiColorBubbleShadow() {
 }
 
 uint16_t uiColorAccent() {
-  return gfx->color565(48, 214, 92);
+  return gfx->color565(111, 220, 140);
+}
+
+uint16_t uiColorSecondaryAccent() {
+  return gfx->color565(230, 174, 225);
+}
+
+uint16_t uiColorSecondarySurface() {
+  return gfx->color565(48, 34, 50);
 }
 
 uint16_t uiColorPrimaryText() {
@@ -98,8 +105,7 @@ enum UiGlyphDecoration {
   UI_GLYPH_CEDILLA,
 };
 
-// The bundled FreeSans faces contain ASCII. Compose the Spanish/Catalan
-// marks on the same fixed-width cells.
+// Compose Spanish/Catalan marks on the native fixed-width font.
 static int uiNativeTextSize = 1;
 static uint16_t uiNativeTextColor = RGB565_WHITE;
 
@@ -553,11 +559,8 @@ void drawCenteredLine(const String& text, int centerY, uint16_t color, int textS
 
 
 void setUiFont(Arduino_GFX* target, int size) {
-  static const GFXfont* const faces[] = {
-    &VallChatSans1, &VallChatSans2, &VallChatSans3, &VallChatSans4, &VallChatSans5
-  };
-  target->setTextSize(1);
-  target->setFont(faces[constrain(size, 1, 5) - 1]);
+  target->setFont(static_cast<const GFXfont*>(nullptr));
+  target->setTextSize(size);
   target->setTextWrap(false);
 }
 
@@ -972,32 +975,23 @@ void scrollChatHistoryPage() {
   scrollChatBy(CHAT_SCROLL_STEP_PX);
 }
 
+void drawChatMessages();
+void drawStatusBar();
+
 void scrollChatBy(int delta) {
-  if (chatHistoryCount <= 0) {
-    setStatusMessage("No hay historial", RGB565_YELLOW);
-    return;
-  }
+  if (uiMode != UI_MODE_CHAT || screenLocked || reminderOverlay.visible ||
+      showWorkflowStage() || chatHistoryCount == 0) return;
 
   const int previousOffset = chatScrollOffset;
   chatScrollOffset += delta;
   clampChatScrollOffset();
+  if (chatScrollOffset == previousOffset) return;
 
-  if (chatScrollOffset == previousOffset) {
-    if (chatScrollOffset == 0) {
-      setStatusMessage("Chat actual", RGB565_GREEN);
-    } else {
-      setStatusMessage("Fin historial", RGB565_YELLOW);
-    }
-    return;
-  }
-
-  if (chatScrollOffset == 0) {
-    setStatusMessage("Chat actual", RGB565_GREEN);
-  } else if (delta > 0) {
-    setStatusMessage("Historial anterior", RGB565_CYAN);
-  } else {
-    setStatusMessage("Historial reciente", RGB565_CYAN);
-  }
+  statusText = chatScrollOffset == 0 ? "" : "Historial";
+  statusColor = RGB565_CYAN;
+  drawChatBackdrop();
+  drawChatMessages();
+  drawStatusBar();
 }
 
 // The default bitmap glyph advances six pixels per scale unit.
@@ -1116,7 +1110,7 @@ void drawReminderOverlay() {
   const int overlayX = overlayMargin;
   const int overlayY = (gfx->height() - overlayHeight) / 2;
   const uint16_t panelColor = uiColorPanel();
-  const uint16_t accentColor = uiColorAccent();
+  const uint16_t accentColor = uiColorSecondaryAccent();
   const uint16_t titleColor = uiColorPrimaryText();
   const uint16_t scheduleColor = uiColorPrimaryText();
   const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
@@ -1228,7 +1222,7 @@ void drawChatMessages() {
     if (stripeBottom > stripeTop) {
       const int stripeX = fromUser ? bubbleX + bubbleWidth - 7 : bubbleX + 3;
       gfx->fillRect(stripeX, stripeTop, 4, stripeBottom - stripeTop,
-                    fromUser ? uiColorPrimaryText() : uiColorAccent());
+                    fromUser ? uiColorPrimaryText() : uiColorSecondaryAccent());
     }
     useChatTextStyle(RGB565_WHITE);
 

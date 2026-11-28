@@ -1,96 +1,32 @@
 #include "watch_app.h"
-#include <cstring>
-#include <memory>
-#include <new>
 
 namespace {
-constexpr const char* menuLabels[] = {"Wi-Fi", "Chat", "Calendario", "Pedidos"};
+constexpr const char* menuLabels[] = {"Chat", "Calendario", "Pedidos", "Wi-Fi"};
 constexpr int menuCount = sizeof(menuLabels) / sizeof(menuLabels[0]);
-constexpr int menuSpacing = 76;
-constexpr int rowHeight = 64;
-constexpr int wheelRadius = (menuSpacing * 3 + rowHeight) / 2;
-constexpr int tapMargin = 8;
+constexpr int firstRowY = 132;
+constexpr int rowStep = 84;
+constexpr int rowHeight = 68;
 constexpr int tapTravel = 24;
-constexpr int wheelBandHeight = wheelRadius / 2;
-constexpr uint32_t animationMs = 210;
-constexpr uint32_t frameMs = 28;
-std::unique_ptr<Arduino_Canvas> wheelCanvas;
-int menuSelection = 1;
-int offset = 0;
-int direction = 0;
-uint32_t animationStarted = 0;
-uint32_t lastFrame = 0;
 bool touchHeld = false;
 int startX, startY, lastX, lastY, maxTravel;
 
-int wheelCenter() {
-  return gfx->height() / 2 + 18;
-}
-
-int wrapItem(int item) {
-  return (item + menuCount) % menuCount;
-}
-
-static void drawWheelRows(Arduino_GFX* target, int centerY, int offset,
-                          int top, int height) {
-  const int centerX = target->width() / 2;
-  target->fillRect(0, top, target->width(), height, uiColorBackground());
-  for (int row = -2; row <= 2; ++row) {
-    const int position = row * menuSpacing + offset;
-    const int distance = abs(position);
-    if (distance > (menuSpacing * 3) / 2) {
-      continue;
-    }
-    const int index = wrapItem(menuSelection + row);
-    const int inset = 16 + distance * distance / 320;
-    const int y = centerY + position - rowHeight / 2;
-    if (y + rowHeight <= top || y >= top + height) {
-      continue;
-    }
-    const int width = target->width() - 2 * inset;
-    const bool centered = distance < menuSpacing / 2;
-    const uint16_t color = centered ? uiColorAccent() : uiColorPanel();
-    const uint16_t ink = centered ? uiColorBackground() : uiColorPrimaryText();
-    target->fillRoundRect(inset, y, width, rowHeight, 16, color);
-    constexpr int textSize = 3;
-    setUiFont(target, textSize);
-    target->setTextColor(ink);
-    const int textWidth = std::strlen(menuLabels[index]) * 6 * textSize;
-    target->setCursor(centerX - textWidth / 2, y + (rowHeight - 8 * textSize) / 2);
-    target->print(menuLabels[index]);
-  }
-}
-
-static void drawMenuWheel(int offset) {
-  const int centerY = wheelCenter();
-  const int top = centerY - wheelRadius;
-  if (!wheelCanvas) {
-    drawWheelRows(gfx, centerY, offset, top, wheelRadius * 2);
-    return;
-  }
-
-  // Reuse a small buffer so each band reaches the display already composed.
-  for (int y = top; y < centerY + wheelRadius; y += wheelBandHeight) {
-    drawWheelRows(wheelCanvas.get(), centerY - y, offset, 0, wheelBandHeight);
-    gfx->draw16bitRGBBitmap(0, y, wheelCanvas->getFramebuffer(), gfx->width(), wheelBandHeight);
-  }
-}
-
-void animateWheel(uint32_t now) {
-  if (direction == 0 || now - lastFrame < frameMs) return;
-  lastFrame = now;
-  const uint32_t elapsed = now - animationStarted;
-  constexpr int scale = 256;
-  const int t = min(elapsed, animationMs) * scale / animationMs;
-  const int eased = t * t * (3 * scale - 2 * t) / (scale * scale);
-  const int next = direction * (menuSpacing * (scale - eased) + scale / 2) / scale;
-  if (offset != next) {
-    offset = next;
-    drawMenuWheel(offset);
-  }
-  if (elapsed >= animationMs) {
-    direction = 0;
-    wheelCanvas.reset();
+void drawHomeActions() {
+  setUiFont(gfx, 4);
+  for (int i = 0; i < menuCount; ++i) {
+    const int y = firstRowY + i * rowStep;
+    const int width = gfx->width() - 2 * UI_TEXT_INSET;
+    const bool primary = i == 0;
+    const bool calendar = i == 1;
+    const uint16_t fill = primary ? uiColorAccent() :
+                          calendar ? uiColorSecondarySurface() : uiColorPanel();
+    const uint16_t ink = primary ? uiColorBackground() : uiColorPrimaryText();
+    gfx->fillRect(UI_TEXT_INSET, y, width, rowHeight, fill);
+    gfx->setTextColor(ink);
+    gfx->setCursor(UI_TEXT_INSET + 20, y + 18);
+    gfx->print(menuLabels[i]);
+    gfx->setTextColor(calendar ? uiColorSecondaryAccent() : ink);
+    gfx->setCursor(gfx->width() - UI_TEXT_INSET - 36, y + 18);
+    gfx->print(">");
   }
 }
 }  // namespace
@@ -109,21 +45,19 @@ void renderHomeScreen() {
   printUiText("VallChat");
   drawBatteryIndicator();
   drawHomeClock();
-  drawMenuWheel(offset);
-  drawCenteredLine("Toca una opción", 426, RGB565_WHITE, 3);
-  drawCenteredLine("Desliza para girar", 462, uiColorMutedText(), 2);
+  drawHomeActions();
 }
 
 void drawHomeBackButton() {
-  const int x = gfx->width() - 112;
+  const int x = gfx->width() - UI_TEXT_INSET - 102;
   gfx->fillRoundRect(x, 4, 102, 40, 12, uiColorPanel());
-  useUiTextStyle(uiColorAccent());
+  useUiTextStyle(uiColorPrimaryText());
   gfx->setCursor(x + 13, 20);
   printUiText("< Menú");
 }
 
 bool isHomeBackTap(int x, int y) {
-  return x >= gfx->width() - 116 && x < gfx->width() && y >= 0 && y < 48;
+  return x >= gfx->width() - UI_TEXT_INSET - 110 && x < gfx->width() - UI_TEXT_INSET + 8 && y >= 0 && y < 48;
 }
 
 void showHomeMenu() {
@@ -132,8 +66,6 @@ void showHomeMenu() {
   touchHeld = false;
   touchDown = false;
   wifiUiTouchDown = false;
-  direction = offset = 0;
-  wheelCanvas.reset();
   statusText = "";
   lastRenderedClockMinute = -1;
   renderCurrentUi();
@@ -141,7 +73,6 @@ void showHomeMenu() {
 
 void handleHomeTouch() {
   const uint32_t now = millis();
-  animateWheel(now);
   if (now - lastTouchPollMs < TOUCH_POLL_MS) return;
   lastTouchPollMs = now;
   TouchPoint point;
@@ -161,35 +92,21 @@ void handleHomeTouch() {
   }
   if (!touchHeld) return;
   touchHeld = false;
-  if (direction != 0) return;
 
-  const int dy = lastY - startY;
-  if (abs(dy) >= TOUCH_SWIPE_THRESHOLD_PX && abs(dy) > abs(lastX - startX)) {
-    direction = dy < 0 ? 1 : -1;
-    menuSelection = wrapItem(menuSelection + direction);
-    offset = direction * menuSpacing;
-    animationStarted = lastFrame = now;
-    wheelCanvas.reset(new (std::nothrow) Arduino_Canvas(gfx->width(), wheelBandHeight, nullptr));
-    if (wheelCanvas && !wheelCanvas->begin()) wheelCanvas.reset();
-    return;
-  }
   if (maxTravel > tapTravel) return;
-  const int tapX = (startX + lastX) / 2;
-  const int tapY = (startY + lastY) / 2;
-  for (int row = -1; row <= 1; ++row) {
-    const int rowTop = wheelCenter() + row * menuSpacing - menuSpacing / 2;
-    if (tapY < rowTop || tapY >= rowTop + menuSpacing ||
-        tapX < tapMargin || tapX >= gfx->width() - tapMargin) continue;
-    menuSelection = wrapItem(menuSelection + row);
-    switch (menuSelection) {
-      case 0: startWiFiSelection(); break;
-      case 1:
-        uiMode = UI_MODE_CHAT;
-        showIdlePrompt();
-        break;
-      case 2: openWatchMemory(true); break;
-      case 3: openWatchMemory(false); break;
-    }
-    return;
+  const int x = (startX + lastX) / 2;
+  const int y = (startY + lastY) / 2;
+  if (x < UI_TEXT_INSET - 8 || x >= gfx->width() - UI_TEXT_INSET + 8 ||
+      y < firstRowY - 6 || y >= firstRowY + (menuCount - 1) * rowStep + rowHeight + 6) return;
+  const int rowPosition = y - firstRowY + 6;
+  if (rowPosition % rowStep >= rowHeight + 12) return;
+  switch (rowPosition / rowStep) {
+    case 0:
+      uiMode = UI_MODE_CHAT;
+      showIdlePrompt();
+      break;
+    case 1: openWatchMemory(true); break;
+    case 2: openWatchMemory(false); break;
+    case 3: startWiFiSelection(); break;
   }
 }

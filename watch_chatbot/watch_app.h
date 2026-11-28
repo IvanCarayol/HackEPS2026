@@ -330,6 +330,8 @@ uint16_t uiColorUserBubble();
 uint16_t uiColorReplyBubble();
 uint16_t uiColorBubbleShadow();
 uint16_t uiColorAccent();
+uint16_t uiColorSecondaryAccent();
+uint16_t uiColorSecondarySurface();
 uint16_t uiColorPrimaryText();
 uint16_t uiColorMutedText();
 void drawChatBackdrop();
