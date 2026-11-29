@@ -4,7 +4,7 @@ import os
 
 # URL publica de brain
 # NO TOCAR
-BRAIN_BASE_URL = "https://informaticaia.vallcompanys.es"
+BRAIN_BASE_URL = "https://7557-147-161-191-26.ngrok-free.app/"
 
 # Token proporcionado por la organización. Configúralo en el entorno local.
 BRAIN_TOKEN = os.environ.get("BRAIN_TOKEN", "")
