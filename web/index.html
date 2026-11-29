@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedidos de pienso</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <script defer src="{{ url_for('static', filename='panel.js') }}"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div><span class="brand"><i class="capri-mark" aria-hidden="true"></i> Capri <span>/</span> Gestión de granja</span><h1>Pedidos de pienso</h1></div>
+      <p id="mode" role="status"></p>
+    </header>
+    <section class="filters" aria-label="Filtros">
+      <label>Granja <select id="farm"><option value="">Todas</option></select></label>
+      <label>Mes <input id="month" type="month"></label>
+      <button id="refresh">Actualizar</button>
+    </section>
+    <section class="summary" aria-label="Resumen">
+      <div><span>Pedidos</span><strong id="count">—</strong></div>
+      <div><span>Kilos pedidos</span><strong id="kg">—</strong></div>
+      <div><span>Coste estimado</span><strong id="eur">—</strong></div>
+    </section>
+    <p id="notice" role="status"></p>
+    <div class="charts">
+      <section class="chart-card"><h2>Reparto por pienso</h2><div id="distribution" aria-hidden="true"></div><ul id="legend"></ul></section>
+      <section class="chart-card"><h2>Coste estimado por pienso</h2><div id="costs"></div></section>
+    </div>
+    <section aria-labelledby="silos-heading">
+      <h2 id="silos-heading">Silos por granja</h2>
+      <div class="filters">
+        <label>Granja <select id="silo-farm" disabled></select></label>
+        <button id="silo-refresh">Actualizar silos</button>
+      </div>
+      <p id="silo-status" role="status"></p>
+      <div id="silo-list" class="silo-grid"></div>
+      <div class="forecast">
+        <h3>Previsión de consumo</h3>
+        <p>Ajusta los kg diarios de cada silo para estimar cuánto durará el pienso al ritmo indicado.</p>
+        <div id="forecast-inputs"></div>
+        <p id="forecast-summary" role="status"></p>
+      </div>
+    </section>
+    <section class="scenario" aria-labelledby="scenario-heading">
+      <h2 id="scenario-heading">Simulador de tarifas</h2>
+      <p>Calcula cuánto costarían estos mismos kilos si cambia la tarifa de un pienso.</p>
+      <fieldset id="scenario-controls" disabled>
+        <label>Pienso <select id="scenario-feed"></select></label>
+        <label for="scenario-change">Variación de tarifa <output id="scenario-percent" for="scenario-change">0 %</output></label>
+        <input id="scenario-change" type="range" min="-30" max="30" step="1" value="0">
+      </fieldset>
+      <p id="scenario-impact" role="status">Selecciona pedidos con tarifa para simular un cambio.</p>
+    </section>
+    <section class="assistant-panel">
+      <h2>Agente de análisis</h2>
+      <form id="analysis">
+        <label for="question">Pregunta sobre los pedidos filtrados</label>
+        <input id="question" required maxlength="500" placeholder="¿Qué granja tiene el mayor coste estimado?">
+        <button>Consultar</button>
+      </form>
+      <p id="answer" role="status"></p>
+    </section>
+    <section class="history-panel">
+      <h2>Historial</h2>
+      <div class="table"><table><thead><tr><th>Pedido</th><th>Granja</th><th>Fecha</th><th>Kg</th></tr></thead><tbody id="history"></tbody></table></div>
+    </section>
+  </main>
+</body>
+</html>

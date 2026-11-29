@@ -7,6 +7,7 @@ Run locally:
 """
 
 import logging
+import sqlite3
 from agent_input import as_dict, explicit_confirmation, madrid_now, requested_agent
 from urllib.parse import urljoin
 
@@ -18,6 +19,7 @@ from PedidoPienso.PedidoPiensoPrompt import PedidoPiensoPrompt
 from Recordatorios.ReminderAgent import ReminderAgent
 from Recordatorios.ReminderPrompt import ReminderPrompt
 from call_LLM import call_llm_json
+from web_orders import save_order
 from config import (
     AUTO_REGISTER_ON_STARTUP,
     BRAIN_BASE_URL,
@@ -123,7 +125,12 @@ def create_pedido(granja, fecha_pedido, lote_granja, lines, metadata=None, obser
         "observaciones": observaciones or "",
         "metadata": metadata or {},
     }
-    return brain_post("/participant_api/pedidos", payload)
+    result = brain_post("/participant_api/pedidos", payload)
+    try:
+        save_order(DEVICE_ID, result)
+    except (OSError, sqlite3.Error):
+        logger.exception("No se pudo guardar la copia del pedido para el panel web")
+    return result
 
 
 def list_reminders(include_closed=False, limit=10):
