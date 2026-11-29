@@ -153,6 +153,25 @@ bool postReminderAction(const char *path, const String& reminderId) {
   return ok;
 }
 
+void logBrainConnectionFailure(WiFiClientSecure& client, const String& url) {
+  char detail[128] = {};
+  const int socketError = client.lastError(detail, sizeof(detail));
+  USBSerial.printf("Brain conexion: WiFi=%d IP=%s gateway=%s RSSI=%ld\n",
+                   int(WiFi.status()), WiFi.localIP().toString().c_str(),
+                   WiFi.gatewayIP().toString().c_str(), long(WiFi.RSSI()));
+  USBSerial.printf("Brain cliente HTTPS: %d %s\n", socketError, detail);
+  if (WiFi.status() != WL_CONNECTED) return;
+  const int start = url.indexOf("://") + 3;
+  const int end = url.indexOf('/', start);
+  const String host = url.substring(start, end < 0 ? url.length() : end);
+  IPAddress address;
+  if (WiFi.hostByName(host.c_str(), address)) {
+    USBSerial.printf("Brain DNS: %s -> %s\n", host.c_str(), address.toString().c_str());
+  } else {
+    USBSerial.printf("Brain DNS: fallo al resolver %s\n", host.c_str());
+  }
+}
+
 ReminderFetchResult fetchPendingReminder() {
   ReminderFetchResult result = {false, false, "", "", "", ""};
   if (WiFi.status() != WL_CONNECTED) {
@@ -180,6 +199,9 @@ ReminderFetchResult fetchPendingReminder() {
   if (httpCode < 200 || httpCode >= 300) {
     USBSerial.print("Reminder GET failed: ");
     USBSerial.println(httpCode);
+    if (httpCode == HTTPC_ERROR_CONNECTION_REFUSED) {
+      logBrainConnectionFailure(secureClient, url);
+    }
     http.end();
     return result;
   }

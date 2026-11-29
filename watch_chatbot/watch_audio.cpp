@@ -995,6 +995,9 @@ UploadResult uploadRecordedAudio() {
     USBSerial.println(httpErrorText);
     USBSerial.print("WiFi status: ");
     USBSerial.println(WiFi.status());
+    if (httpCode == HTTPC_ERROR_CONNECTION_REFUSED) {
+      logBrainConnectionFailure(secureClient, String(SERVER_URL));
+    }
     http.end();
     result.message = trimmedServerMessage(httpErrorText, 48);
     return result;

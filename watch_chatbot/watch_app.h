@@ -447,6 +447,7 @@ String reminderTonePathForName(const String& toneName);
 void showReminderOverlay(const String& reminderId, const String& text, const String& scheduledAt, const String& tone);
 void dismissReminderOverlay(bool notifyServer);
 void pollReminderIfNeeded();
+void logBrainConnectionFailure(WiFiClientSecure& client, const String& url);
 String trimmedServerMessage(const String& value, size_t maxLen = 64);
 String urlDecode(const String& value);
 bool saveHttpResponseBodyToFile(HTTPClient& http, const char* path, size_t* savedBytes = nullptr);
