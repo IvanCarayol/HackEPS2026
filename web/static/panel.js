@@ -330,12 +330,16 @@ async function refreshDispatch(truckId) {
       const free = plan.capacity_kg - kg;
       const card = add(dispatchTrucks, "article");
       add(card, "h3", `Camión ${index + 1}`);
+      const drawing = add(card, "div");
+      drawing.className = "truck-drawing";
+      drawing.setAttribute("aria-hidden", "true");
+      const trailer = add(drawing, "div");
+      trailer.className = "truck-trailer";
+      add(trailer, "div").style.width = (100 * kg / plan.capacity_kg) + "%";
+      add(drawing, "div").className = "truck-cab";
+      add(drawing, "div").className = "truck-wheel truck-wheel-front";
+      add(drawing, "div").className = "truck-wheel truck-wheel-back";
       add(card, "p", `${number.format(kg)} kg cargados · ${number.format(free)} kg libres`);
-      const meter = add(card, "meter");
-      meter.min = 0;
-      meter.max = plan.capacity_kg;
-      meter.value = kg;
-      meter.setAttribute("aria-label", "Carga del camión");
       const lines = add(card, "ul");
       for (const line of truck.lines) {
         const destination = line.silo == null ? line.farm : `${line.farm}, silo ${line.silo}`;
