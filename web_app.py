@@ -12,6 +12,7 @@ from call_LLM import call_llm_json
 from config import BRAIN_BASE_URL, BRAIN_TOKEN, DEVICE_ID, HTTP_TIMEOUT_SECONDS
 from silo_alerts import activate, farm_alerts, start_worker
 from web_orders import load_orders
+from web_dispatch import dispatch_plan
 
 
 app = Flask(__name__, template_folder="web", static_folder="web/static")
@@ -148,6 +149,22 @@ def silo_alert():
     if matched is None or stock > matched["Capacidad"]:
         return jsonify(error="Comprueba el silo y su capacidad."), 400
     return jsonify(activate(DEVICE_ID, farm, silo, hours))
+
+
+@app.route("/api/dispatch", methods=["GET", "POST"])
+def dispatch():
+    demo = os.getenv("WEB_DEMO") == "1"
+    orders = DEMO_ORDERS if demo else load_orders(DEVICE_ID)
+    device = "demo:" + DEVICE_ID if demo else "real:" + DEVICE_ID
+    if request.method == "GET":
+        return jsonify(demo=demo, **dispatch_plan(device, orders))
+    body = request.get_json(silent=True)
+    dispatch_id = body.get("id") if isinstance(body, dict) else None
+    if not isinstance(dispatch_id, str) or len(dispatch_id) != 64:
+        return jsonify(error="Selecciona un camión válido."), 400
+    if not dispatch_plan(device, orders, dispatch_id):
+        return jsonify(error="La carga ha cambiado. Actualiza el reparto y vuelve a comprobarla."), 409
+    return jsonify(ok=True)
 
 
 @app.post("/api/analysis")

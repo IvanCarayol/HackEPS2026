@@ -231,3 +231,18 @@ button:hover:not(:disabled) { background: #1d4c3a; }
 .forecast-row strong { display: block; margin-top: 8px; }
 .forecast-row label + label, .forecast-row button, .forecast-row p:not(:empty) { margin-top: 8px; }
 #forecast-summary:not(:empty) { margin-top: 12px; font-weight: 650; }
+.dispatch-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.dispatch-header h2 { margin: 0; }
+#dispatch-summary, #dispatch-status:not(:empty) { margin-top: 8px; color: var(--muted); }
+.dispatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 12px;
+  margin-block: 14px;
+}
+.dispatch-grid article { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #f7faf4; }
+.dispatch-grid h3 { margin: 0 0 6px; color: var(--ink); }
+.dispatch-grid meter { width: 100%; height: 20px; accent-color: var(--green); }
+.dispatch ul { padding-inline-start: 20px; overflow-wrap: anywhere; }
+.dispatch li + li { margin-top: 5px; }
+.dispatch summary { cursor: pointer; font-weight: 650; }

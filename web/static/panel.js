@@ -295,5 +295,72 @@ async function refreshSilos() {
 
 siloFarm.addEventListener("change", refreshSilos);
 siloRefresh.addEventListener("click", refreshSilos);
+
+const dispatchRefresh = element("dispatch-refresh");
+const dispatchTrucks = element("dispatch-trucks");
+const dispatchStatus = element("dispatch-status");
+const dispatchDate = new Intl.DateTimeFormat("es-ES", {
+  dateStyle: "short", timeStyle: "short", timeZone: "Europe/Madrid"
+});
+
+async function refreshDispatch(truckId) {
+  dispatchRefresh.disabled = true;
+  for (const button of dispatchTrucks.querySelectorAll("button")) button.disabled = true;
+  dispatchStatus.textContent = "";
+  try {
+    if (truckId) {
+      const response = await fetch("/api/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: truckId })
+      });
+      const result = await response.json();
+      dispatchStatus.textContent = response.ok ? "Salida registrada." : result.error;
+    }
+    const response = await fetch("/api/dispatch", { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const plan = await response.json();
+    const pending = plan.trucks.reduce((sum, truck) => sum + truck.grams / 1000, 0);
+    element("dispatch-summary").textContent =
+      `${number.format(pending)} kg pendientes · ${number.format(plan.capacity_kg)} kg por camión${plan.demo ? " · Demostración" : ""}`;
+    dispatchTrucks.replaceChildren();
+    if (!plan.trucks.length) add(dispatchTrucks, "p", "No hay pedidos pendientes de salida.");
+    for (const [index, truck] of plan.trucks.entries()) {
+      const kg = truck.grams / 1000;
+      const free = plan.capacity_kg - kg;
+      const card = add(dispatchTrucks, "article");
+      add(card, "h3", `Camión ${index + 1}`);
+      add(card, "p", `${number.format(kg)} kg cargados · ${number.format(free)} kg libres`);
+      const meter = add(card, "meter");
+      meter.min = 0;
+      meter.max = plan.capacity_kg;
+      meter.value = kg;
+      meter.setAttribute("aria-label", "Carga del camión");
+      const lines = add(card, "ul");
+      for (const line of truck.lines) {
+        const destination = line.silo == null ? line.farm : `${line.farm}, silo ${line.silo}`;
+        add(lines, "li", `${destination} · ${line.feed} · ${number.format(line.grams / 1000)} kg · Pedido ${line.order}`);
+      }
+      const button = add(card, "button", free ? "Forzar salida" : "Registrar salida");
+      button.addEventListener("click", () => {
+        if (window.confirm(`¿Registrar la salida con ${number.format(kg)} kg de pienso?`)) refreshDispatch(truck.id);
+      });
+    }
+    const sent = element("dispatch-sent");
+    sent.replaceChildren();
+    if (!plan.sent.length) add(sent, "li", "Aún no hay salidas registradas.");
+    for (const truck of plan.sent) {
+      add(sent, "li", `${dispatchDate.format(new Date(truck.sent_at))} · ${number.format(truck.grams / 1000)} kg · ${[...new Set(truck.lines.map(line => line.farm))].join(", ")}`);
+    }
+  } catch {
+    dispatchStatus.textContent = "No se pudo actualizar el reparto. Comprueba el historial antes de repetir.";
+  } finally {
+    dispatchRefresh.disabled = false;
+    for (const button of dispatchTrucks.querySelectorAll("button")) button.disabled = false;
+  }
+}
+
+dispatchRefresh.addEventListener("click", () => refreshDispatch());
 refresh();
 refreshSilos();
+refreshDispatch();

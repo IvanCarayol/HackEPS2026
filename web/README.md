@@ -21,3 +21,7 @@ Para acceder desde fuera del Wi‑Fi, configura una contraseña antes de arranca
 En modo real, abre **Silos por granja**, introduce las existencias medidas y el consumo diario del silo y pulsa **Activar aviso**. El portátil guarda la fecha estimada en SQLite. Mientras `python web_app.py` siga ejecutándose, revisa las previsiones cada 30 segundos. Cuando queden menos de 48 horas, programa en Brain un aviso con tono 2 para la fecha estimada de agotamiento. **Actualizar silos** muestra el estado del envío.
 
 Puedes corregir una previsión pendiente volviendo a activarla. Si Brain ya confirmó el aviso, el panel conserva ese recordatorio hasta que venza la previsión. Si el envío queda sin confirmar, revisa Brain antes de volver a programarlo para evitar duplicados. Durante la demostración, la previsión funciona con datos de ejemplo y los avisos a Brain están desactivados.
+
+## Reparto en camiones
+
+La cola usa los pedidos confirmados y guardados por este portátil. Los reparte por fecha de pedido, con una capacidad inicial de 10.000 kg por camión. Un pedido puede repartirse entre varios camiones. **Forzar salida** permite registrar una carga parcial y consultar cuántos kilos de capacidad quedan libres. Las salidas se guardan en SQLite y afectan a la cola local. El historial de la demostración es independiente del real.

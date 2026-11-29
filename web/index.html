@@ -43,6 +43,16 @@
         <p id="forecast-summary" role="status"></p>
       </div>
     </section>
+    <section class="dispatch" aria-labelledby="dispatch-heading">
+      <div class="dispatch-header">
+        <h2 id="dispatch-heading">Reparto en camiones</h2>
+        <button id="dispatch-refresh" type="button">Actualizar reparto</button>
+      </div>
+      <p id="dispatch-summary"></p>
+      <p id="dispatch-status" role="status"></p>
+      <div id="dispatch-trucks" class="dispatch-grid"></div>
+      <details id="dispatch-history"><summary>Salidas registradas</summary><ul id="dispatch-sent"></ul></details>
+    </section>
     <section class="scenario" aria-labelledby="scenario-heading">
       <h2 id="scenario-heading">Simulador de tarifas</h2>
       <p>Calcula cuánto costarían estos mismos kilos si cambia la tarifa de un pienso.</p>
